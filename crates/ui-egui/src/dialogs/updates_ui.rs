@@ -23,14 +23,27 @@ pub(crate) struct Runtime {
     /// service only. The launch identity is read once, when the UI state is built, so every entry
     /// point below agrees and no test can reselect the process-wide identity.
     stable_services: bool,
+    /// Whether the updater is still Gradespace's own answer ([`gradespace_check`]): a requested
+    /// check then says where updates come from instead of reporting a failed check.
+    gradespace_updates: bool,
 }
 
 /// Gradespace Slides: the answer to every update check. Upstream's updater would fetch upstream's
 /// release and replace this program with it, so the check is answered here and nothing is
-/// contacted. Gradespace's own update channel replaces this.
+/// contacted. Gradespace's own update channel replaces this. Help > Check for Updates… does not
+/// reach it: [`tick`] shows [`gradespace_notice`] instead, so nothing reads as a failure.
 pub(crate) fn gradespace_check() -> craft_update::updater::CheckSource {
     let why = "This copy of Gradespace Slides does not update itself. New versions come from Gradespace.".to_string();
     std::sync::Arc::new(move || Err(why.clone().into()))
+}
+
+/// What Help > Check for Updates… says in the Gradespace build: the version, and that updates come
+/// from Gradespace. A plain notice, since nothing failed.
+pub(crate) fn gradespace_notice() -> String {
+    format!(
+        "{} {VERSION}. Updates come from Gradespace; this copy does not update itself. New versions are at thegradespace.com.",
+        crate::brand::PRODUCT
+    )
 }
 
 impl Default for Runtime {
@@ -40,6 +53,7 @@ impl Default for Runtime {
             enabled: false,
             check_requested: false,
             stable_services: crate::os_window::stable_services_allowed(),
+            gradespace_updates: true,
         }
     }
 }
@@ -48,7 +62,8 @@ pub(crate) fn enable(app: &mut SlideApp) {
     app.updates_rt.enabled = true;
 }
 
-/// Help > Check for Updates…: runs a check and reports the outcome either way. Nightly has no
+/// Help > Check for Updates…: runs a check and reports the outcome either way; in the Gradespace
+/// build, which never checks, a notice says where updates come from. Nightly has no
 /// update check of its own (the Launcher owns the install) and never touches Stable's updater.
 pub(crate) fn request_check(app: &mut SlideApp) -> Result<(), String> {
     if !app.updates_rt.stable_services {
@@ -74,7 +89,12 @@ pub(crate) fn tick(app: &mut SlideApp, ctx: &egui::Context) {
         return;
     }
     if std::mem::take(&mut rt.check_requested) {
-        rt.updater.check_now();
+        if rt.gradespace_updates {
+            let notice = craft_ui::dialog::Alert::new("Check for Updates", gradespace_notice());
+            app.framework_dialogs.open(craft_ui::dialog::HostedAlert::new(notice));
+        } else {
+            rt.updater.check_now();
+        }
     } else if rt.enabled {
         rt.updater.check_at_start();
     }
@@ -175,6 +195,7 @@ mod tests {
             .with_paths(craft_update::Paths::under(root))
             .with_pins_path(root.join("pins.json"))
             .with_source(std::sync::Arc::new(|| Ok(None)));
+        app.updates_rt.gradespace_updates = false;
         app.updates_rt.enabled = true;
         app
     }
@@ -197,6 +218,36 @@ mod tests {
         .textures_delta
         .clear();
         assert_eq!(app.updates_rt.updater.status(), &Status::Idle, "Nightly never drives the updater");
+    }
+
+    /// Help > Check for Updates… in the Gradespace build is a plain notice with the version and
+    /// where updates come from: no check runs, so no failure is reported and the update dialog
+    /// stays closed.
+    #[test]
+    fn check_for_updates_says_where_updates_come_from() {
+        let mut app = SlideApp::new(deckcraft_engine::Session::new(), crate::Services::default());
+        assert_eq!(request_check(&mut app), Ok(()));
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                tick(&mut app, ui.ctx());
+                show(&mut app, ui.ctx());
+                app.framework_dialogs.run(ui);
+            })
+            .textures_delta
+            .clear();
+        }
+        assert!(app.framework_dialogs.is_open::<craft_ui::dialog::HostedAlert>(), "the notice opens");
+        assert_eq!(app.updates_rt.updater.status(), &Status::Idle, "no check ran");
+        assert!(!app.framework_dialogs.is_open::<UpdateCheckDialog>(), "the update dialog stays closed");
+        assert_eq!(
+            gradespace_notice(),
+            format!(
+                "Gradespace Slides {VERSION}. Updates come from Gradespace; this copy does not update itself. New versions are at thegradespace.com."
+            )
+        );
+        assert!(!crate::brand::names_upstream(&gradespace_notice()));
     }
 
     /// The identity is sampled when the UI state is built, so the answer cannot drift later.
