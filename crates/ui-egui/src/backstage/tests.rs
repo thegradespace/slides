@@ -835,7 +835,10 @@ fn about_has_product_links_and_credits_without_account_controls() {
     assert_eq!(page(&h), Some(Page::About));
     assert!(h.query_by_label("User Information").is_none());
     assert!(h.query_by_label("Source on GitHub").is_some());
-    assert!(h.query_by_label("Join our community on Discord").is_some());
+    // Gradespace Slides: no community chat yet (`links::COMMUNITY_CHAT`); problems go to our issues.
+    assert!(h.query_by_label("Join our community on Discord").is_none());
+    assert!(h.query_by_label("Join our community").is_none());
+    assert!(h.query_by_label("Report a problem").is_some());
     assert!(h.query_all_by_label("Appearance").next().is_some());
     click_on_page(&h, "Credits");
     h.run_steps(3);

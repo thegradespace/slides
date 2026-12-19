@@ -14,6 +14,9 @@ use deckcraft_model::{MediaId, MediaItem, Presentation, Shape, ShapeId, ShapeKin
 use super::{load_checked, save_as};
 
 /// A fixed generator, so the golden bytes don't change with the app's version.
+/// Gradespace Slides: the files in `tests/golden` were blessed again after the rename, because they
+/// hold this generator's name and the first built-in theme's name ("Gradespace Slides", was
+/// "DeckCraft"); nothing else in them changed.
 const GENERATOR: &str = "Gradespace Slides golden";
 
 fn golden(name: &str) -> PathBuf {
