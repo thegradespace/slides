@@ -108,7 +108,12 @@ pub fn copy_upstream_folders() {
         }
         match copy_folder(&old, &new) {
             Ok(()) => log::info!("copied {} to {}", old.display(), new.display()),
-            Err(e) => log::warn!("copying {} to {}: {e}", old.display(), new.display()),
+            Err(e) => {
+                log::warn!("copying {} to {}: {e}", old.display(), new.display());
+                // A half-made copy would count as done and block the next try: take it away. It
+                // is the folder this run made, since `new` did not exist before.
+                let _ = std::fs::remove_dir_all(&new);
+            }
         }
     }
 }
