@@ -363,7 +363,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                             .on_hover_text("Leave the slide background out: only what is on the slide is drawn");
                         ui.add_space(8.0);
                     }
-                    if square_button(ui, Icon::SaveAs, "Save As", true).clicked() {
+                    if square_button(ui, Icon::SaveAs, "Save as", true).clicked() {
                         let extra = if png && bs.png_transparent { json!({"transparentBackground": true}) } else { json!({}) };
                         app.export_as(bs.file_type, extra);
                     }

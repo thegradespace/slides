@@ -116,7 +116,7 @@ fn the_file_tab_opens_the_backstage_and_esc_or_back_returns() {
 
     h.get_by_label("File").click();
     h.run_steps(3);
-    h.get_by_label("Back").click();
+    h.get_by_label("Back to document").click();
     h.run_steps(3);
     assert!(!h.state().backstage_open(), "so does the back arrow");
     assert_eq!(h.state().session.documents().len(), 1, "nothing was created or closed");
@@ -227,12 +227,22 @@ fn new_creates_a_presentation() {
     assert!(h.state().backstage.is_none(), "the new presentation shows");
 
     let theme = deckcraft_model::theme::builtin_themes().into_iter().nth(1).unwrap();
-    h.state_mut().run("app.backstage", json!({})).unwrap();
+    h.state_mut().run("app.backstage", json!({"page": "new"})).unwrap();
     h.run_steps(3);
     h.get_by_label(&theme.name).click();
     h.run_steps(3);
     assert_eq!(h.state().session.documents().len(), 3);
     assert_eq!(h.state().session.active().unwrap().doc.masters[0].theme.name, theme.name);
+    assert!(h.state().backstage.is_none());
+
+    // Home starts from a starter deck.
+    let starter = deckcraft_engine::templates::matching("").into_iter().next().unwrap();
+    h.state_mut().run("app.backstage", json!({})).unwrap();
+    h.run_steps(3);
+    h.get_by_label(starter.name).click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.documents().len(), 4);
+    assert!(h.state().session.active().unwrap().doc.slides.len() > 1, "the starter's slides came with it");
     assert!(h.state().backstage.is_none());
 }
 
@@ -305,7 +315,7 @@ fn save_as_and_export_run_the_file_commands() {
     h.run_steps(3);
     click_on_page(&h, "Outline (*.txt)");
     h.run_steps(2);
-    click_on_page(&h, "Save As");
+    click_on_page(&h, "Save as");
     h.run_steps(3);
     assert!(dir.join(format!("{title}.txt")).is_file());
     assert_eq!(h.state().session.active().unwrap().path.as_deref(), Some(pptx.as_str()), "exports are copies");
@@ -340,7 +350,7 @@ fn change_file_type_png_can_leave_the_background_transparent() {
     h.get_by_label("Transparent background").click();
     h.run_steps(2);
     assert!(h.state().backstage.as_ref().is_some_and(|b| b.png_transparent));
-    click_on_page(&h, "Save As");
+    click_on_page(&h, "Save as");
     h.run_steps(3);
     let title = h.state().session.active().unwrap().title();
     let png = std::fs::read(dir.join(format!("{title}.png"))).unwrap();
@@ -365,7 +375,7 @@ fn change_file_type_exports_all_slides_as_pictures() {
     click_on_page(&h, "JPEG Pictures, all slides (*.jpg)");
     h.run_steps(2);
     assert!(h.query_by_label("Transparent background").is_none(), "JPEG has no transparency");
-    click_on_page(&h, "Save As");
+    click_on_page(&h, "Save as");
     h.run_steps(3);
     for k in 1..=3 {
         let jpg = std::fs::read(dir.join(format!("{title}{k}.jpg"))).unwrap();
@@ -381,7 +391,7 @@ fn change_file_type_exports_all_slides_as_pictures() {
     h.run_steps(2);
     h.get_by_label("Transparent background").click();
     h.run_steps(2);
-    click_on_page(&h, "Save As");
+    click_on_page(&h, "Save as");
     h.run_steps(3);
     for k in 1..=3 {
         let png = std::fs::read(dir.join(format!("{title}{k}.png"))).unwrap();
@@ -417,7 +427,7 @@ fn close_closes_and_asks_about_unsaved_changes() {
     h.run_steps(3);
     assert_eq!(h.state().session.documents().len(), 0);
     assert_eq!(page(&h), Some(Page::Home), "the start screen shows");
-    assert!(h.query_by_label("Back").is_none() && h.query_by_label("Close").is_none(), "nothing to go back to or close");
+    assert!(h.query_by_label("Back to document").is_none() && h.query_by_label("Close").is_none(), "nothing to go back to or close");
 
     // Unsaved: Cancel keeps it, Don't Save closes it.
     h.get_by_label("Blank Presentation").click();
@@ -578,7 +588,7 @@ fn info_saves_a_property_draft_when_save_is_clicked() {
 fn the_start_screen_is_file_home() {
     let mut h = harness(SlideApp::new(Session::new(), Services::default()));
     assert_eq!(page(&h), Some(Page::Home));
-    assert!(h.query_by_label("Back").is_none());
+    assert!(h.query_by_label("Back to document").is_none());
     assert!(h.query_all_by_label("Info").next().is_none());
     h.key_press(Key::Escape);
     h.run_steps(2);
@@ -861,4 +871,61 @@ fn about_appearance_stays_on_the_page_at_minimum_width() {
     h.run_steps(3);
     let r = h.query_all_by_role_and_label(Role::ComboBox, "Appearance").next().expect("Appearance selector").rect();
     assert!(r.right() <= 900.0, "Appearance selector ends at {}, inside the window", r.right());
+}
+
+/// Home carries on where the user left off: a card names the last presentation that still exists,
+/// and its Open button (named with the file, so it is told apart from the side menu's Open) opens
+/// it. A recent file that is gone gets no card.
+#[test]
+fn home_carries_on_with_the_last_presentation() {
+    let dir = temp_dir("carry-on");
+    let path = dir.join("Field trip.pptx").to_string_lossy().to_string();
+    let mut s = Session::with_new();
+    s.execute("file.saveAs", &json!({"path": path})).unwrap();
+    let mut app = SlideApp::new(Session::new(), Services::default());
+    app.ui.recent = vec![dir.join("Gone.pptx").to_string_lossy().to_string()];
+    let mut h = harness(app);
+    assert!(h.query_by_label("Open Gone.pptx").is_none(), "a missing file is not offered to carry on with");
+    h.state_mut().ui.recent.insert(0, path.clone());
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Carry on where you left off").is_some());
+    h.get_by_label("Open Field trip.pptx").click();
+    h.run_steps(1);
+    for _ in 0..300 {
+        if h.state().opening.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().session.active().and_then(|d| d.path.as_deref()), Some(path.as_str()));
+    assert!(h.state().backstage.is_none(), "the opened presentation shows");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A recent file's folder is its last two folders, named from the home folder when it is inside it,
+/// never the whole path.
+#[test]
+fn a_recent_folder_is_short() {
+    use crate::backstage::files::short_folder_under;
+    use std::path::Path;
+    let home = Some(Path::new("/Users/sam"));
+    assert_eq!(short_folder_under("/Users/sam/Desktop/talk.pptx", home), "Desktop");
+    assert_eq!(short_folder_under("/Users/sam/Documents/School/Term 2/talk.pptx", home), "School › Term 2");
+    assert_eq!(short_folder_under("/Volumes/Work/Clients/Acme/pitch.pptx", home), "Clients › Acme");
+    assert!(!short_folder_under("/Users/sam/talk.pptx", home).contains("sam"), "the home folder is not named by the user's name");
+    assert!(short_folder_under("talk.pptx", home).is_empty());
+}
+
+/// How long ago a recent file changed reads in words that grow with the time.
+#[test]
+fn a_recent_age_reads_in_words() {
+    use crate::backstage::files::relative_age;
+    assert_eq!(relative_age(5), "Just now");
+    assert_eq!(relative_age(60), "1 minute ago");
+    assert_eq!(relative_age(3 * 3_600 + 5), "3 hours ago");
+    assert_eq!(relative_age(30 * 3_600), "Yesterday");
+    assert_eq!(relative_age(16 * 86_400), "2 weeks ago");
+    assert!(relative_age(400 * 86_400).contains("year"));
 }

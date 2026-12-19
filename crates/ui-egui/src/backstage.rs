@@ -8,8 +8,9 @@
 //! [`SlideApp::print_pdf`], [`SlideApp::save_as_dialog`]); the state here is UI-only and never
 //! saved. Recent presentations are listed by path: nothing on disk is read until one is picked.
 //!
-//! Laid out after PowerPoint for Windows (observed black-box): a 160-point side menu darker than
-//! the page, 40-point entries with an outline icon, the current page in the accent colour.
+//! The side menu is a quiet rail on the canvas tone with a divider (`rail`): the page shown gets the
+//! panel colour, normal text and an accent bar at its start; the presentation's pages sit under a
+//! "This document" heading.
 
 use egui::{Align2, Color32, CornerRadius, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -21,6 +22,7 @@ use crate::theme::{self, Tokens};
 mod files;
 mod info;
 mod print;
+mod rail;
 
 pub use files::split_path;
 use files::{home, new_page, open_page};
@@ -30,10 +32,9 @@ use print::{export, print};
 pub use print::{print_page_size, print_params, print_slides};
 
 /// Width of the side menu.
-pub const NAV_W: f32 = 160.0;
-/// Height of a side-menu entry (the back arrow's row is a little taller).
-const ITEM_H: f32 = 40.0;
-const BACK_H: f32 = 46.0;
+pub const NAV_W: f32 = 210.0;
+/// Space between the side menu's rows.
+const RAIL_GAP: f32 = 2.0;
 /// The widest a page's content grows.
 const CONTENT_W: f32 = 1180.0;
 
@@ -83,7 +84,7 @@ impl Page {
             Page::New => "New",
             Page::Open => "Open",
             Page::Info => "Info",
-            Page::SaveAs => "Save As",
+            Page::SaveAs => "Save as",
             Page::Print => "Print",
             Page::Export => "Export",
             Page::About => "About",
@@ -173,6 +174,9 @@ pub struct Backstage {
     pub focus: Option<usize>,
     /// Search text on Home, New and Open.
     pub query: String,
+    /// The recent paths whose times were read this visit, and each one's last change (seconds
+    /// since the Unix epoch), so Home reads the disk once, not every frame.
+    recent_times: Option<(Vec<String>, Vec<Option<i64>>)>,
     /// Info: property drafts while a field is being edited.
     props: Vec<String>,
     pub print_scope: PrintScope,
@@ -203,6 +207,7 @@ impl Backstage {
             docs,
             focus: None,
             query: String::new(),
+            recent_times: None,
             props: vec![String::new(); PROPERTIES.len()],
             print_scope: PrintScope::All,
             print_range: String::new(),
@@ -237,10 +242,10 @@ struct Outcome {
     page: Option<Page>,
 }
 
-/// Colours of the side menu and the page, from the theme: the menu sits a step darker than the
-/// page, as in PowerPoint.
+/// Colours of the side menu and the page, from the theme: a quiet rail on the canvas tone, one step
+/// from the page, which stands on the window's background so its cards (the panel colour) show.
 fn colours(t: &Tokens) -> (Color32, Color32) {
-    (t.chrome, t.card)
+    (t.canvas, t.chrome)
 }
 
 /// Runs a side-menu action. Returns the page to show, or None to close the view (Some(current)
@@ -329,32 +334,21 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     let (nav_bg, page_bg) = colours(&t);
     let mut out = Outcome::default();
     let (top, bottom) = entries(has_doc);
-    egui::Panel::left("backstage_nav").exact_size(NAV_W).resizable(false).frame(egui::Frame::NONE.fill(nav_bg)).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        if has_doc {
-            let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, BACK_H), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
-            let hovered = resp.hovered();
-            if hovered {
-                ui.painter().rect_filled(Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(34.0, 34.0)), 17.0, t.hover);
-            }
-            icons::paint(
-                ui.painter(),
-                Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(22.0, 22.0)),
-                Icon::BackCircle,
-                t.text,
-                false,
-            );
-            if resp.on_hover_text("Back (Esc)").clicked() {
-                out.close = true;
-            }
-        } else {
-            ui.add_space(BACK_H);
+    let rail_w = NAV_W;
+    egui::Panel::left("backstage_nav").exact_size(rail_w).resizable(false).frame(egui::Frame::NONE.fill(nav_bg)).show(ui, |ui| {
+        // The divider between the rail and the page.
+        let full = ui.max_rect();
+        ui.painter().vline(full.right() - 0.5, full.y_range(), Stroke::new(1.0, t.border));
+        ui.spacing_mut().item_spacing.y = RAIL_GAP;
+        ui.add_space(14.0);
+        let back = rail::Row { label: "Back to document", icon: Some(Icon::ChevronLeft), selected: false, focused: false };
+        if has_doc && rail::row(ui, &t, &back).on_hover_text("Back to the presentation (Esc)").clicked() {
+            out.close = true;
         }
         let mut index = 0;
         for (k, nav) in top.iter().enumerate() {
             if k == 3 {
-                separator(ui, &t);
+                rail::group_heading(ui, &t, "This document");
             }
             if nav_item(ui, *nav, &bs, index, &t).clicked() {
                 bs.focus = None;
@@ -368,7 +362,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         }
         let first_bottom = index;
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.add_space(8.0);
+            ui.add_space(12.0);
             // Bottom-up: draw the last entry first.
             for (k, nav) in bottom.iter().enumerate().rev() {
                 if nav_item(ui, *nav, &bs, first_bottom + k, &t).clicked() {
@@ -380,7 +374,6 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
                     }
                 }
             }
-            separator(ui, &t);
         });
     });
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(page_bg)).show(ui, |ui| {
@@ -435,32 +428,10 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
 
 // ---------------------------------------------------------------- side menu
 
-/// Draw one clickable Backstage navigation row and return its interaction response.
+/// Draw one side-menu entry and return its interaction response.
 fn nav_item(ui: &mut Ui, nav: Nav, bs: &Backstage, index: usize, t: &Tokens) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(NAV_W, ITEM_H), Sense::click());
-    let selected = nav == Nav::Page(bs.page);
-    let label = nav.label();
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
-    let p = ui.painter();
-    let row = rect.shrink2(vec2(6.0, 1.0));
-    if resp.hovered() {
-        p.rect_filled(row, CornerRadius::same(2), t.hover);
-    }
-    if bs.focus == Some(index) || selected {
-        // The current page (and the keyboard focus) is outlined, as in PowerPoint.
-        let ink = if bs.focus == Some(index) { t.text } else { t.border };
-        p.rect_stroke(row, CornerRadius::same(2), Stroke::new(1.0, ink), StrokeKind::Inside);
-    }
-    let ink = if selected { t.accent } else { t.text };
-    icons::paint(p, Rect::from_center_size(pos2(rect.left() + 26.0, rect.center().y), vec2(16.0, 16.0)), nav.icon(), ink, false);
-    p.text(pos2(rect.left() + 44.0, rect.center().y), Align2::LEFT_CENTER, label, theme::font(13.0), ink);
-    resp
-}
-
-fn separator(ui: &mut Ui, t: &Tokens) {
-    let (rect, _) = ui.allocate_exact_size(vec2(NAV_W, 13.0), Sense::hover());
-    let y = rect.center().y;
-    ui.painter().line_segment([pos2(rect.left() + 20.0, y), pos2(rect.right() - 14.0, y)], Stroke::new(1.0, t.separator));
+    let spec = rail::Row { label: nav.label(), icon: Some(nav.icon()), selected: nav == Nav::Page(bs.page), focused: bs.focus == Some(index) };
+    rail::row(ui, t, &spec)
 }
 
 // ---------------------------------------------------------------- shared pieces

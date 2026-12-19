@@ -3,30 +3,78 @@ use super::{
     arrow_link, dim, heading, icons, json, pos2, search, theme, vec2,
 };
 
-/// A new-presentation tile: a theme preview drawn in code (or a blank slide) over its name.
-fn tile(ui: &mut Ui, label: &str, theme: Option<&deckcraft_model::Theme>, big: bool) -> egui::Response {
+/// What a tile previews: a blank slide, a theme, or a starter deck's first slide.
+#[derive(Clone, Copy)]
+enum Preview<'a> {
+    Blank,
+    Theme(&'a deckcraft_model::Theme),
+    Starter(&'static str, Option<&'a deckcraft_model::Theme>),
+}
+
+/// The width of a 16:9 tile picture: as many as `per_row` fill `width`, within sensible limits.
+fn thumb_width(width: f32, per_row: f32) -> f32 {
+    ((width - 16.0 - (per_row - 1.0) * TILE_GAP) / per_row - 2.0 * TILE_PAD).clamp(150.0, 240.0)
+}
+
+/// Space between tiles and the inset of a tile's picture.
+const TILE_GAP: f32 = 14.0;
+const TILE_PAD: f32 = 8.0;
+
+/// A new-presentation tile: a card with a 16:9 picture (a blank slide, a theme drawn in code, or a
+/// starter deck's first slide) over its name.
+fn tile(ui: &mut Ui, label: &str, preview: Preview<'_>, thumb_w: f32) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let thumb_w = if big { 200.0 } else { 160.0 };
-    let (rect, resp) = ui.allocate_exact_size(vec2(thumb_w + 16.0, thumb_w * 9.0 / 16.0 + 44.0), Sense::click());
+    let thumb_h = thumb_w * 9.0 / 16.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(thumb_w + 2.0 * TILE_PAD, thumb_h + TILE_PAD + 34.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let thumb = Rect::from_min_size(rect.min + vec2(TILE_PAD, TILE_PAD), vec2(thumb_w, thumb_h));
+    let texture = match preview {
+        Preview::Starter(name, _) => starter_thumb(ui.ctx(), name),
+        _ => None,
+    };
     let p = ui.painter();
-    if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(4), t.hover);
-    }
-    let thumb = Rect::from_min_size(rect.min + vec2(8.0, 10.0), vec2(thumb_w, thumb_w * 9.0 / 16.0));
-    match theme {
-        Some(th) => crate::ribbon::paint_theme_tile(p, thumb, th),
-        None => {
+    let hot = resp.hovered() || resp.has_focus();
+    p.rect_filled(rect, CornerRadius::same(8), if resp.hovered() { t.hover } else { t.card });
+    p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(if hot { 2.0 } else { 1.0 }, if hot { t.accent } else { t.border }), StrokeKind::Inside);
+    match (preview, texture) {
+        (_, Some(tex)) => {
+            p.image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            p.rect_stroke(thumb, CornerRadius::same(2), Stroke::new(1.0, t.border), StrokeKind::Inside);
+        }
+        (Preview::Theme(th) | Preview::Starter(_, Some(th)), None) => crate::ribbon::paint_theme_tile(p, thumb, th),
+        _ => {
             p.rect_filled(thumb, CornerRadius::same(2), Color32::WHITE);
-            p.rect_stroke(thumb, CornerRadius::same(2), Stroke::new(1.0, Color32::from_gray(200)), StrokeKind::Inside);
+            p.rect_stroke(thumb, CornerRadius::same(2), Stroke::new(1.0, t.border), StrokeKind::Inside);
         }
     }
-    if resp.hovered() {
-        p.rect_stroke(thumb, CornerRadius::same(2), Stroke::new(2.0, t.accent), StrokeKind::Outside);
-    }
-    let galley = p.layout(label.to_string(), theme::font(12.0), t.text, rect.width() - 8.0);
-    p.galley(pos2(rect.center().x - galley.size().x / 2.0, thumb.bottom() + 8.0), galley, t.text);
+    let galley = p.layout(label.to_string(), theme::bold(13.0), t.text, thumb_w);
+    p.galley(pos2(thumb.left(), thumb.bottom() + 9.0), galley, t.text);
     resp
+}
+
+/// A starter deck's first slide as a texture, rendered once per window (one a frame, so opening
+/// the page stays quick); `None` until it is ready, and the tile shows its theme meanwhile.
+fn starter_thumb(ctx: &egui::Context, name: &'static str) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique(("starter-thumb", name));
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let frame = ctx.cumulative_pass_nr();
+    let turn = egui::Id::unique("starter-thumb-turn");
+    if ctx.data(|d| d.get_temp::<u64>(turn)) == Some(frame) {
+        ctx.request_repaint();
+        return None;
+    }
+    ctx.data_mut(|d| d.insert_temp(turn, frame));
+    let doc = deckcraft_engine::templates::build(name, deckcraft_model::defaults::WIDE).ok()?;
+    let width = 480u32;
+    let height = (f64::from(width) * doc.slide_size.height / doc.slide_size.width.max(1.0)).round().max(1.0) as u32;
+    let scale = f64::from(width) / doc.slide_size.width.max(1.0);
+    let opts = deckcraft_render::RenderOpts { scale, size: Some((width, height)), threads: 0, ..Default::default() };
+    let image = deckcraft_render::render_slide(&doc, 0, &opts);
+    let tex = crate::textures::upload(ctx, format!("starter-{name}"), crate::textures::to_color_image(&image, false));
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
 }
 
 /// The built-in themes and the sample deck, filtered by `query` (after a blank presentation when
@@ -39,9 +87,10 @@ fn new_tiles(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize, blank: 
     if themes.is_empty() && !sample {
         return false;
     }
+    let w = thumb_width(ui.available_width(), 5.0);
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-        if blank && tile(ui, "Blank Presentation", None, false).clicked() {
+        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
+        if blank && tile(ui, "Blank Presentation", Preview::Blank, w).clicked() {
             let _ = app.run("file.new", json!({}));
         }
         let mut shown = 0;
@@ -49,14 +98,15 @@ fn new_tiles(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize, blank: 
             if shown >= limit {
                 break;
             }
-            if tile(ui, &th.name, Some(&th), false).clicked() {
+            if tile(ui, &th.name, Preview::Theme(&th), w).clicked() {
                 let _ = app.run("file.new", json!({"theme": th.name}));
             }
             shown += 1;
         }
         if sample && shown < limit {
             let th = deckcraft_model::theme::builtin_themes().into_iter().find(|t| t.name == "Gradespace Slides");
-            if tile(ui, "Sample deck: Northern Lights", th.as_ref(), false).clicked()
+            let preview = th.as_ref().map_or(Preview::Blank, Preview::Theme);
+            if tile(ui, "Sample deck: Northern Lights", preview, w).clicked()
                 && let Err(e) = deckcraft_engine::sample::open_sample(&mut app.session)
             {
                 app.set_status(e.to_string());
@@ -72,11 +122,12 @@ fn template_tiles(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize) ->
     if list.is_empty() {
         return false;
     }
+    let w = thumb_width(ui.available_width(), 5.0);
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
         for starter in list.into_iter().take(limit) {
             let theme = deckcraft_model::theme::builtin_themes().into_iter().find(|th| th.name == starter.theme);
-            if tile(ui, starter.name, theme.as_ref(), false).on_hover_text(starter.summary).clicked() {
+            if tile(ui, starter.name, Preview::Starter(starter.name, theme.as_ref()), w).on_hover_text(starter.summary).clicked() {
                 let _ = app.run("file.new", json!({"template": starter.name}));
             }
         }
@@ -92,45 +143,207 @@ pub fn split_path(path: &str) -> (String, String) {
     (name, folder)
 }
 
-/// Recent presentations whose name matches `query`, newest first, at most `limit`. Opening one is
-/// the user's explicit choice.
-fn recent_list(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize) {
+/// The folder a file is in, as Home and Open show it: its last two folders, the nearer last
+/// ("Documents › School"). A folder in the home folder is named from there ("Desktop"), so the
+/// user's own folder name never stands in for it. The full path is the row's tooltip.
+pub(super) fn short_folder(path: &str) -> String {
+    short_folder_under(path, home_folder().as_deref())
+}
+
+/// The user's home folder; `None` on the web, or where the system names none.
+fn home_folder() -> Option<std::path::PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|home| !home.is_empty()).map(std::path::PathBuf::from)
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+/// [`short_folder`] with `home` as the home folder.
+pub(super) fn short_folder_under(path: &str, home: Option<&std::path::Path>) -> String {
+    let Some(parent) = std::path::Path::new(path).parent() else { return String::new() };
+    let named = |p: &std::path::Path| -> Vec<String> {
+        p.components().filter(|c| matches!(c, std::path::Component::Normal(_))).filter_map(|c| c.as_os_str().to_str().map(str::to_owned)).collect()
+    };
+    let names = match home.and_then(|home| parent.strip_prefix(home).ok()) {
+        Some(inside) if inside.as_os_str().is_empty() => return "Home folder".to_owned(),
+        Some(inside) => named(inside),
+        None => named(parent),
+    };
+    let from = names.len().saturating_sub(2);
+    names[from..].join(" › ")
+}
+
+/// How long ago something changed, in words: "Just now", "5 minutes ago", "Yesterday", "3 weeks ago".
+pub(super) fn relative_age(seconds: u64) -> String {
+    let plural = |n: u64, unit: &str| if n == 1 { format!("1 {unit} ago") } else { format!("{n} {unit}s ago") };
+    match seconds {
+        0..60 => "Just now".to_owned(),
+        60..3_600 => plural(seconds / 60, "minute"),
+        3_600..86_400 => plural(seconds / 3_600, "hour"),
+        86_400..172_800 => "Yesterday".to_owned(),
+        172_800..1_209_600 => plural(seconds / 86_400, "day"),
+        1_209_600..5_184_000 => plural(seconds / 604_800, "week"),
+        5_184_000..31_536_000 => plural(seconds / 2_592_000, "month"),
+        _ => plural(seconds / 31_536_000, "year"),
+    }
+}
+
+/// Seconds since the Unix epoch now; `None` where there is no clock.
+fn now_unix() -> Option<i64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+        i64::try_from(since.as_secs()).ok()
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+/// When the file at `path` was last changed, in seconds since the Unix epoch; `None` when it
+/// can't be read (gone, or the web, which has no file system).
+fn modified_at(path: &str) -> Option<i64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let at = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+        let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+        i64::try_from(since.as_secs()).ok()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// How long ago each recent file changed, read once per visit and again when the list changes.
+fn recent_ages(app: &SlideApp, bs: &mut Backstage) -> Vec<Option<String>> {
+    let stale = bs.recent_times.as_ref().is_none_or(|(paths, _)| *paths != app.ui.recent);
+    if stale {
+        let times = app.ui.recent.iter().map(|path| modified_at(path)).collect();
+        bs.recent_times = Some((app.ui.recent.clone(), times));
+    }
+    let now = now_unix();
+    let times = bs.recent_times.as_ref().map(|(_, times)| times.as_slice()).unwrap_or_default();
+    times.iter().map(|at| Some(relative_age(now?.saturating_sub((*at)?).max(0).unsigned_abs()))).collect()
+}
+
+/// A card: the panel colour with the theme's border and rounded corners, `body` inside, as wide as
+/// the page's content.
+pub(super) fn card<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = Tokens::get(ui.ctx());
+    egui::Frame::NONE
+        .fill(t.card)
+        .stroke(Stroke::new(1.0, t.border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            body(ui)
+        })
+        .inner
+}
+
+/// A button in the accent colour, `text` on it; `name` is what assistive technology reads (it
+/// starts with `text`).
+fn primary_button(ui: &mut Ui, text: &str, name: &str) -> egui::Response {
+    let t = Tokens::get(ui.ctx());
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::bold(13.0), t.accent_text);
+    let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 32.0, 32.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let fill = if resp.is_pointer_button_down_on() {
+        t.accent.gamma_multiply(0.85)
+    } else if resp.hovered() {
+        t.accent.gamma_multiply(0.92)
+    } else {
+        t.accent
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(8), fill);
+    if resp.has_focus() {
+        p.rect_stroke(rect.expand(2.0), CornerRadius::same(10), Stroke::new(2.0, t.accent), StrokeKind::Outside);
+    }
+    p.galley(rect.center() - galley.size() / 2.0, galley, t.accent_text);
+    resp
+}
+
+/// Recent presentations whose name matches `query`, newest first, at most `limit`: one line each
+/// with the file's name, its short folder ([`short_folder`]) and when it changed, the full path as
+/// the tooltip and a remove button at the end. Opening one is the user's explicit choice.
+fn recent_list(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, query: &str, limit: usize) {
     let t = Tokens::get(ui.ctx());
     if app.ui.recent.is_empty() {
         dim(ui, "Presentations you open show up here. Use Open to browse for one.");
         return;
     }
+    let ages = recent_ages(app, bs);
     let q = query.trim().to_lowercase();
-    let list: Vec<String> =
-        app.ui.recent.iter().filter(|p| q.is_empty() || split_path(p).0.to_lowercase().contains(&q)).take(limit).cloned().collect();
+    let list: Vec<(String, Option<String>)> = app
+        .ui
+        .recent
+        .iter()
+        .zip(ages)
+        .filter(|(p, _)| q.is_empty() || split_path(p).0.to_lowercase().contains(&q))
+        .take(limit)
+        .map(|(p, age)| (p.clone(), age))
+        .collect();
     if list.is_empty() {
         dim(ui, &format!("No recent presentations match “{}”.", query.trim()));
         return;
     }
     let width = ui.available_width().min(CONTENT_W);
-    for path in list {
+    let rows = list.len();
+    for (k, (path, age)) in list.into_iter().enumerate() {
         let missing = !app.recent_exists(&path);
-        let (name, folder) = split_path(&path);
-        let (rect, resp) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
+        let (name, _) = split_path(&path);
+        let folder = short_folder(&path);
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, 42.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-        let p = ui.painter();
-        if resp.hovered() {
-            p.rect_filled(rect, CornerRadius::same(3), t.hover);
-        }
-        let ink = if missing { t.text_dim } else { t.text };
-        // The row is as wide as the page's content, which a narrow window clips: keep the mark
-        // and the remove button inside the visible part of the row.
+        // The row is as wide as the page's content, which a narrow window clips: keep the age and
+        // the remove button inside the visible part of the row.
         let visible_right = rect.right().min(ui.clip_rect().right() - 6.0);
         {
             let p = ui.painter();
-            icons::paint(p, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(22.0, 22.0)), Icon::Slide, ink, false);
-            p.text(pos2(rect.left() + 44.0, rect.center().y - 8.0), Align2::LEFT_CENTER, &name, theme::font(13.0), ink);
-            p.text(pos2(rect.left() + 44.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &folder, theme::font(11.0), t.text_dim);
-            // A missing file says so before it is clicked (#172).
-            if missing {
-                p.text(pos2(visible_right - 82.0, rect.center().y), Align2::RIGHT_CENTER, "(missing)", theme::font(11.0), t.text_dim);
+            if resp.hovered() {
+                p.rect_filled(rect, CornerRadius::same(6), t.hover);
+            } else if k + 1 < rows {
+                p.hline(rect.x_range().shrink(4.0), rect.bottom(), Stroke::new(1.0, t.separator));
+            }
+            let ink = if missing { t.text_dim } else { t.text };
+            icons::paint(
+                p,
+                Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(18.0, 18.0)),
+                Icon::Slide,
+                if missing { t.text_dim } else { t.accent },
+                false,
+            );
+            // Name, then the folder in its own column, then the age (or a missing note) at the end.
+            let end = visible_right - 40.0;
+            let folder_x = rect.left() + (width * 0.55).max(260.0);
+            let name_w = (folder_x - rect.left() - 52.0).max(40.0);
+            let name_galley = p.layout(name.clone(), theme::font(13.5), ink, name_w);
+            let name_galley = if name_galley.rows.len() > 1 {
+                let mut job = egui::text::LayoutJob::single_section(name.clone(), egui::TextFormat::simple(theme::font(13.5), ink));
+                job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
+                p.layout_job(job)
+            } else {
+                name_galley
+            };
+            p.galley(pos2(rect.left() + 38.0, rect.center().y - name_galley.size().y / 2.0), name_galley, ink);
+            let note = if missing { Some("Missing".to_owned()) } else { age };
+            let note_w = note.as_ref().map_or(0.0, |note| {
+                let r = p.text(pos2(end, rect.center().y), Align2::RIGHT_CENTER, note, theme::font(12.5), t.text_dim);
+                r.width() + 16.0
+            });
+            if folder_x < end - note_w - 40.0 {
+                let mut job = egui::text::LayoutJob::single_section(folder, egui::TextFormat::simple(theme::font(12.5), t.text_dim));
+                job.wrap = egui::text::TextWrapping::truncate_at_width(end - note_w - folder_x);
+                let galley = p.layout_job(job);
+                p.galley(pos2(folder_x, rect.center().y - galley.size().y / 2.0), galley, t.text_dim);
             }
         }
+        // A missing file says so before it is clicked (#172).
         let resp = if missing { resp.on_hover_text(format!("{path} — this file can't be found")) } else { resp.on_hover_text(&path) };
         // Remove from the list: a real labelled widget on top of the row, with a code-drawn icon
         // (a text glyph would need a font that has it).
@@ -140,7 +353,7 @@ fn recent_list(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize) {
         );
         x.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Remove from Recent"));
         if x.hovered() {
-            ui.painter().rect_filled(x.rect, CornerRadius::same(3), t.hover);
+            ui.painter().rect_filled(x.rect, CornerRadius::same(4), t.pressed);
         }
         icons::paint(ui.painter(), Rect::from_center_size(x.rect.center(), vec2(14.0, 14.0)), Icon::Close, t.text_dim, false);
         if x.on_hover_text("Remove from Recent").clicked() {
@@ -203,64 +416,111 @@ pub(super) fn task(ui: &mut Ui, icon: Icon, button: &str, title: &str, detail: &
 
 // ---------------------------------------------------------------- pages
 
-/// Home: DeckCraft's mark, new presentations (the first themes, with a link to New) and recent
-/// presentations (with a link to Open). The same page is the start screen.
+/// Home: a greeting, a card to carry on with the last presentation, a row of ways to start
+/// (a blank slide and the starter decks, with a link to New), and the recent presentations in a
+/// card. The same page is the start screen.
 pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome) {
     let t = Tokens::get(ui.ctx());
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-        crate::dialogs::paint_logo(ui.painter(), r);
-        ui.label(RichText::new("Gradespace Slides").font(theme::bold(24.0)).color(t.text));
-    });
+    let greeting = match deckcraft_text::datetime::DateTime::now_local().map(|now| now.hour) {
+        Some(0..12) => "Good morning",
+        Some(12..18) => "Good afternoon",
+        Some(_) => "Good evening",
+        None => "Welcome",
+    };
+    ui.label(RichText::new(greeting).font(theme::bold(30.0)).color(t.text));
     ui.add_space(18.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("New").font(theme::bold(16.0)).color(t.text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if arrow_link(ui, "More themes") {
-                out.page = Some(Page::New);
-            }
+
+    // Carry on where you left off: the most recent presentation, when it is still there.
+    let last = app.ui.recent.first().cloned().filter(|path| app.recent_exists(path));
+    if let Some(path) = last {
+        let ages = recent_ages(app, bs);
+        let age = ages.first().cloned().flatten();
+        let (name, _) = split_path(&path);
+        let folder = short_folder(&path);
+        let line = match age {
+            Some(age) => format!("Edited {} · {folder}", age.to_lowercase()),
+            None => folder,
+        };
+        let open = card(ui, |ui| {
+            let mut open = false;
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                icons::paint(ui.painter(), r, Icon::Slide, t.accent, false);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new("Carry on where you left off").font(theme::font(12.0)).color(t.text_dim));
+                    ui.label(RichText::new(&name).font(theme::bold(17.0)).color(t.text));
+                    ui.label(RichText::new(&line).font(theme::font(13.0)).color(t.text_dim));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    open = primary_button(ui, "Open", &format!("Open {name}")).on_hover_text(&path).clicked();
+                });
+            });
+            open
         });
-    });
-    ui.add_space(6.0);
-    new_tiles(app, ui, "", 5, true);
-    ui.add_space(22.0);
+        if open {
+            app.open_path_in_background(&path);
+        }
+        ui.add_space(26.0);
+    }
+
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Templates").font(theme::bold(16.0)).color(t.text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if arrow_link(ui, "More templates") {
-                out.page = Some(Page::New);
-            }
-        });
+        ui.label(RichText::new("Start something new").font(theme::bold(16.0)).color(t.text));
+        ui.add_space(12.0);
+        if arrow_link(ui, "More themes and templates") {
+            out.page = Some(Page::New);
+        }
     });
-    ui.add_space(6.0);
-    template_tiles(app, ui, "", 3);
-    ui.add_space(22.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Recent").font(theme::bold(16.0)).color(t.text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            search(ui, &mut bs.query, "Search for a file", 280.0);
+    ui.add_space(10.0);
+    home_tiles(app, ui);
+    ui.add_space(26.0);
+
+    let more = app.ui.recent.len() > 8;
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Recent").font(theme::bold(16.0)).color(t.text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                search(ui, &mut bs.query, "Search for a file", 260.0);
+            });
         });
-    });
-    ui.add_space(6.0);
-    recent_list(app, ui, &bs.query.clone(), 8);
-    if app.ui.recent.len() > 8 {
-        ui.add_space(6.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        ui.add_space(8.0);
+        let q = bs.query.clone();
+        recent_list(app, ui, bs, &q, 8);
+        if more {
+            ui.add_space(6.0);
             if arrow_link(ui, "More presentations") {
                 out.page = Some(Page::Open);
             }
-        });
-    }
+        }
+    });
     if deckcraft_engine::links::COMMUNITY_CHAT {
         ui.add_space(30.0);
         ui.hyperlink_to("Join the Gradespace community", deckcraft_engine::links::DISCORD);
     }
 }
 
+/// Home's row of ways to start: a blank presentation and the first starter decks, as pictures.
+fn home_tiles(app: &mut SlideApp, ui: &mut Ui) {
+    let w = thumb_width(ui.available_width(), 5.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
+        if tile(ui, "Blank Presentation", Preview::Blank, w).clicked() {
+            let _ = app.run("file.new", json!({}));
+        }
+        for starter in deckcraft_engine::templates::matching("").into_iter().take(4) {
+            let theme = deckcraft_model::theme::builtin_themes().into_iter().find(|th| th.name == starter.theme);
+            if tile(ui, starter.name, Preview::Starter(starter.name, theme.as_ref()), w).on_hover_text(starter.summary).clicked() {
+                let _ = app.run("file.new", json!({"template": starter.name}));
+            }
+        }
+    });
+}
+
 /// New: a blank presentation, then every theme and starter template, with a search box.
 pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     let t = Tokens::get(ui.ctx());
-    if tile(ui, "Blank Presentation", None, true).clicked() {
+    if tile(ui, "Blank Presentation", Preview::Blank, thumb_width(ui.available_width(), 5.0)).clicked() {
         let _ = app.run("file.new", json!({}));
     }
     ui.add_space(8.0);
@@ -315,7 +575,7 @@ pub(super) fn open_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
             ui.add_space(12.0);
             heading(ui, "Presentations");
             let q = bs.query.clone();
-            recent_list(app, ui, &q, usize::MAX);
+            recent_list(app, ui, bs, &q, usize::MAX);
         });
     });
 }

@@ -5,24 +5,40 @@
 //! cargo run -p deckcraft-ui-egui --example shot -- /tmp/light.png
 //! cargo run -p deckcraft-ui-egui --example shot -- /tmp/dark.png dark
 //! cargo run -p deckcraft-ui-egui --example shot -- /tmp/about.png light about
+//! cargo run -p deckcraft-ui-egui --example shot -- /tmp/home.png light file:home
+//! cargo run -p deckcraft-ui-egui --example shot -- /tmp/insert.png light tab:insert
+//! cargo run -p deckcraft-ui-egui --example shot -- /tmp/options.png light preferences
 //! ```
 //!
-//! The second argument is `light` (the default) or `dark`; a third opens that dialog (`about`).
+//! The second argument is `light` (the default) or `dark`. A third opens a dialog by id (`about`,
+//! `preferences`), a File page (`file:home`, `file:open`…) or a ribbon tab (`tab:insert`). The
+//! recent list is the paths in `SHOT_RECENT`, one a line; set `HOME` too to see their short
+//! folder names as a user would.
 
 use deckcraft_engine::Session;
 use deckcraft_ui_egui::{Services, SlideApp};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let out = args.next().ok_or("usage: shot <out.png> [light|dark] [dialog]")?;
+    let out = args.next().ok_or("usage: shot <out.png> [light|dark] [dialog|file:<page>|tab:<tab>]")?;
     let dark = args.next().is_some_and(|mode| mode == "dark");
-    let dialog = args.next();
+    let view = args.next();
     let mut session = Session::new();
     deckcraft_engine::sample::open_sample(&mut session)?;
     let mut app = SlideApp::new(session, Services::default());
     app.ui.brightness = if dark { deckcraft_ui_egui::theme::Brightness::Dark } else { deckcraft_ui_egui::theme::Brightness::Light };
-    if let Some(id) = dialog {
-        app.run("app.dialog", serde_json::json!({ "id": id }))?;
+    if let Ok(recent) = std::env::var("SHOT_RECENT") {
+        app.ui.recent = recent.lines().filter(|line| !line.trim().is_empty()).map(str::to_owned).collect();
+    }
+    match view.as_deref() {
+        Some(page) if page.starts_with("file:") => {
+            app.run("app.backstage", serde_json::json!({ "page": &page[5..] }))?;
+        }
+        Some(tab) if tab.starts_with("tab:") => app.ui.tab = tab[4..].to_owned(),
+        Some(id) => {
+            app.run("app.dialog", serde_json::json!({ "id": id }))?;
+        }
+        None => {}
     }
     // The framework runtime, as the app's window and the UI tests install it: without it the shot
     // is drawn in egui's own colours, not the app's theme.
