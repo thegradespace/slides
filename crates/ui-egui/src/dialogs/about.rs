@@ -23,14 +23,17 @@ pub fn about(_app: &mut SlideApp, ui: &mut Ui) {
         ui.label(egui::RichText::new(crate::flavor::app_name()).font(theme::bold(22.0)));
         ui.label(egui::RichText::new(version_line()).color(t.text_dim));
         ui.add_space(6.0);
-        ui.label("Presentations and slide shows, rebuilt from scratch in pure Rust.");
-        ui.label("An open-source, clean-room project. Not affiliated with Microsoft.");
+        ui.label(crate::brand::BLURB);
+        ui.label("Open source. Not affiliated with Microsoft.");
+        ui.label(crate::brand::ORIGIN);
         ui.add_space(6.0);
-        ui.hyperlink_to("Join our community on Discord", deckcraft_engine::links::DISCORD);
-        ui.hyperlink_to("getartcraft.com/apps/deckcraft", deckcraft_engine::links::APP_PAGE);
-        ui.hyperlink_to("Source on GitHub", deckcraft_engine::links::GITHUB);
+        if crate::brand::COMMUNITY_CHAT {
+            ui.hyperlink_to("Join our community", deckcraft_engine::links::DISCORD);
+        }
+        ui.hyperlink_to("Source on GitHub", crate::brand::SOURCE_URL);
+        ui.hyperlink_to("Report a problem", crate::brand::ISSUES_URL);
         ui.add_space(6.0);
-        ui.label(egui::RichText::new("MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors").size(11.0).color(t.text_faint));
+        ui.add(egui::Label::new(egui::RichText::new(crate::brand::COPYRIGHT).size(11.0).color(t.text_dim)).wrap());
     });
 }
 
@@ -49,20 +52,31 @@ pub fn version_line() -> String {
     s
 }
 
-/// DeckCraft's mark, drawn in code: a slide card with a play triangle in our orange.
+/// Gradespace Slides' mark, drawn in code as the app icon is (`assets/app-icon/deckcraft.svg`): the
+/// Gradespace ring and bar on the app's orange tile, with a slide inside the ring.
 pub fn paint_logo(p: &egui::Painter, r: Rect) {
-    let orange = Color32::from_rgb(0xF2, 0x6B, 0x1D);
-    let deep = Color32::from_rgb(0xC2, 0x4E, 0x14);
-    let card = r.shrink(r.width() * 0.08);
-    p.rect_filled(card.translate(vec2(r.width() * 0.04, r.width() * 0.05)), CornerRadius::same((r.width() * 0.14) as u8), deep);
-    p.rect_filled(card, CornerRadius::same((r.width() * 0.14) as u8), orange);
-    let c = card.center();
-    let s = card.width() * 0.22;
-    p.add(egui::Shape::convex_polygon(
-        vec![pos2(c.x - s * 0.7, c.y - s), pos2(c.x + s, c.y), pos2(c.x - s * 0.7, c.y + s)],
-        Color32::WHITE,
-        Stroke::NONE,
-    ));
+    let [red, green, blue] = crate::brand::APP_COLOUR;
+    let tile = Color32::from_rgb(red, green, blue);
+    let light = Color32::from_rgb(0xFF, 0xD9, 0xB3);
+    // The icon is drawn on a 512-unit square.
+    let u = r.width() / 512.0;
+    let at = |x: f32, y: f32| pos2(r.min.x + x * u, r.min.y + y * u);
+    p.rect_filled(r, CornerRadius::same((112.0 * u) as u8), tile);
+    // The ring: an arc of radius 154 round (256, 256), open on the right between ±40°.
+    let ring: Vec<_> = (0..=48)
+        .map(|i| {
+            let a = (40.0 + 280.0 * i as f32 / 48.0).to_radians();
+            at(256.0 + 154.0 * a.cos(), 256.0 - 154.0 * a.sin())
+        })
+        .collect();
+    p.add(egui::Shape::line(ring, Stroke::new(64.0 * u, Color32::WHITE)));
+    // The slide, its title line and play mark.
+    let slide = Rect::from_min_max(at(190.0, 206.0), at(314.0, 294.0));
+    p.rect_stroke(slide, CornerRadius::same((10.0 * u) as u8), Stroke::new(20.0 * u, light), egui::StrokeKind::Middle);
+    p.line_segment([at(214.0, 234.0), at(270.0, 234.0)], Stroke::new(14.0 * u, light));
+    p.add(egui::Shape::convex_polygon(vec![at(238.0, 254.0), at(262.0, 267.0), at(238.0, 280.0)], light, Stroke::NONE));
+    // The bar.
+    p.rect_filled(Rect::from_min_max(at(330.0, 286.0), at(402.0, 314.0)), CornerRadius::same((14.0 * u) as u8), light);
 }
 
 #[cfg(test)]

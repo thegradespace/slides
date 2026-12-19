@@ -56,15 +56,80 @@ pub fn config_dir() -> Option<PathBuf> {
     current().dir.clone()
 }
 
+/// This program's per-user folder name: macOS and Windows, then Linux.
+pub const PRODUCT_FOLDER: &str = "Gradespace Slides";
+pub const PRODUCT_FOLDER_LINUX: &str = "gradespace-slides";
+/// The per-user folder names of the program this one is based on (DeckCraft).
+pub const UPSTREAM_FOLDER: &str = "DeckCraft"; // brand-ok: the folder upstream's program keeps its data in
+pub const UPSTREAM_FOLDER_LINUX: &str = "deckcraft";
+
 /// The platform's settings directory. Read from the environment every call, so tests can vary it.
 pub fn platform_dir(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    platform_dir_named(env, PRODUCT_FOLDER, PRODUCT_FOLDER_LINUX)
+}
+
+fn platform_dir_named(env: impl Fn(&str) -> Option<OsString>, name: &str, linux: &str) -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
-        env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/DeckCraft"))
+        env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support").join(name))
     } else if cfg!(windows) {
-        env("APPDATA").map(|a| PathBuf::from(a).join("DeckCraft"))
+        env("APPDATA").map(|a| PathBuf::from(a).join(name))
     } else {
-        env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config"))).map(|c| c.join("deckcraft"))
+        env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config"))).map(|c| c.join(linux))
     }
+}
+
+/// Gradespace Slides: the per-user folders of the program this one is based on, each with the
+/// folder of ours that takes its place. On macOS and Windows one folder holds the settings, logs,
+/// recovery files and dictionaries; Linux keeps the last two in a data folder of their own.
+pub fn upstream_folders(env: impl Fn(&str) -> Option<OsString>) -> Vec<(PathBuf, PathBuf)> {
+    let mut pairs: Vec<_> = platform_dir_named(&env, UPSTREAM_FOLDER, UPSTREAM_FOLDER_LINUX)
+        .into_iter()
+        .zip(platform_dir_named(&env, PRODUCT_FOLDER, PRODUCT_FOLDER_LINUX))
+        .collect();
+    if !cfg!(any(target_os = "macos", windows))
+        && let Some(data) = env("XDG_DATA_HOME").map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    {
+        pairs.push((data.join(UPSTREAM_FOLDER_LINUX), data.join(PRODUCT_FOLDER_LINUX)));
+    }
+    pairs
+}
+
+/// Copies the folders of [`upstream_folders`] into ours, once, so someone who used that program
+/// keeps their settings, recent files, recovery files and dictionary. A copy, never a move: a copy of
+/// that program still installed keeps its own. Skipped for a Nightly profile, and for each folder of
+/// ours that already exists.
+pub fn copy_upstream_folders() {
+    if current().mode != Mode::Platform {
+        return;
+    }
+    for (old, new) in upstream_folders(|key| std::env::var_os(key)) {
+        if old == new || !old.is_dir() || new.exists() {
+            continue;
+        }
+        match copy_folder(&old, &new) {
+            Ok(()) => log::info!("copied {} to {}", old.display(), new.display()),
+            Err(e) => log::warn!("copying {} to {}: {e}", old.display(), new.display()),
+        }
+    }
+}
+
+/// Copy `from` into a new folder `to`: folders and plain files only (links and the like are
+/// skipped), and not the logs, which belong to the other program's runs.
+pub fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            if entry.file_name() != "logs" {
+                copy_folder(&entry.path(), &target)?;
+            }
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// The crash-recovery folder: inside the profile for Nightly, the platform's own folder for stable
@@ -130,12 +195,50 @@ mod tests {
         let env = env(&[("HOME", home), ("APPDATA", r"C:\Users\me\AppData\Roaming"), ("XDG_CONFIG_HOME", "/xdg/config")]);
         let dir = platform_dir(|k| env.get(k).cloned()).expect("a platform directory");
         if cfg!(target_os = "macos") {
-            assert_eq!(dir, PathBuf::from(home).join("Library/Application Support/DeckCraft"));
+            assert_eq!(dir, PathBuf::from(home).join("Library/Application Support/Gradespace Slides"));
         } else if cfg!(windows) {
-            assert_eq!(dir, PathBuf::from(r"C:\Users\me\AppData\Roaming").join("DeckCraft"));
+            assert_eq!(dir, PathBuf::from(r"C:\Users\me\AppData\Roaming").join("Gradespace Slides"));
         } else {
-            assert_eq!(dir, PathBuf::from("/xdg/config").join("deckcraft"));
+            assert_eq!(dir, PathBuf::from("/xdg/config").join("gradespace-slides"));
         }
+    }
+
+    #[test]
+    fn upstreams_folders_are_paired_with_ours() {
+        let home = if cfg!(windows) { r"C:\Users\me" } else { "/home/me" };
+        let env =
+            env(&[("HOME", home), ("APPDATA", r"C:\Users\me\AppData\Roaming"), ("XDG_CONFIG_HOME", "/xdg/config"), ("XDG_DATA_HOME", "/xdg/data")]);
+        let pairs = upstream_folders(|k| env.get(k).cloned());
+        assert_eq!(pairs[0].1, platform_dir(|k| env.get(k).cloned()).expect("ours"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                pairs,
+                vec![(
+                    PathBuf::from(home).join("Library/Application Support").join(UPSTREAM_FOLDER),
+                    PathBuf::from(home).join("Library/Application Support/Gradespace Slides")
+                )]
+            );
+        } else if !cfg!(windows) {
+            assert_eq!(pairs[1], (PathBuf::from("/xdg/data/deckcraft"), PathBuf::from("/xdg/data/gradespace-slides")));
+        }
+    }
+
+    #[test]
+    fn the_upstream_folder_is_copied_without_its_logs_and_left_in_place() {
+        let base = std::env::temp_dir().join(format!("gs-copy-folder-{}", std::process::id()));
+        let (old, new) = (base.join("old"), base.join("new"));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(old.join("Recovery")).unwrap();
+        std::fs::create_dir_all(old.join("logs")).unwrap();
+        std::fs::write(old.join("prefs.json"), b"{}").unwrap();
+        std::fs::write(old.join("Recovery").join("deck.deckcraft"), b"deck").unwrap();
+        std::fs::write(old.join("logs").join("run.log"), b"log").unwrap();
+        copy_folder(&old, &new).unwrap();
+        assert_eq!(std::fs::read(new.join("prefs.json")).unwrap(), b"{}");
+        assert_eq!(std::fs::read(new.join("Recovery").join("deck.deckcraft")).unwrap(), b"deck");
+        assert!(!new.join("logs").exists());
+        assert!(old.join("prefs.json").exists(), "the other program keeps its own folder");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Recovery and the dictionary follow the profile; stable keeps the engine's own folders and

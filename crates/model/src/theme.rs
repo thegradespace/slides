@@ -68,8 +68,8 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         builtin_themes().into_iter().next().unwrap_or_else(|| Theme {
-            name: "DeckCraft".into(),
-            colors: ColorScheme::new("DeckCraft", [Rgba::BLACK; 12]),
+            name: "Gradespace Slides".into(),
+            colors: ColorScheme::new("Gradespace Slides", [Rgba::BLACK; 12]),
             fonts: FontScheme::default(),
             format: FormatScheme::default(),
             raw_extra: None,
@@ -119,7 +119,7 @@ pub fn default_format() -> FormatScheme {
         })
     };
     FormatScheme {
-        name: "DeckCraft".into(),
+        name: "Gradespace Slides".into(),
         fills: vec![Fill::solid(ph()), grad(110000, 92000), grad(105000, 80000)],
         lines: vec![Line::solid(ph(), 0.75), Line::solid(ph(), 1.0), Line::solid(ph(), 1.5)],
         effects: vec![
@@ -154,7 +154,7 @@ pub fn default_format() -> FormatScheme {
 /// a built-in theme (so picking one variant after another doesn't drift), else from its own.
 /// 1: as designed; 2 and 3: the accents rotated; 4: dark (light and dark colours swapped).
 pub fn theme_variants(t: &Theme) -> Vec<ColorScheme> {
-    let base = builtin_themes().into_iter().find(|b| b.name == t.name).map_or_else(|| t.colors.clone(), |b| b.colors);
+    let base = builtin_theme(&t.name).filter(|b| b.name == t.name || t.name == UPSTREAM_DEFAULT_THEME).map_or_else(|| t.colors.clone(), |b| b.colors);
     let rotate = |by: usize| {
         let mut c = base.clone();
         let accents: Vec<_> = base.colors.get(4..10).map(<[_]>::to_vec).unwrap_or_default();
@@ -175,6 +175,18 @@ pub fn theme_variants(t: &Theme) -> Vec<ColorScheme> {
     out
 }
 
+/// The built-in theme named `name` (any case). Gradespace Slides: the first theme was called
+/// "DeckCraft" in the program this one is based on, so presentations and scripts made with it that
+/// name it still find it under that name.
+pub fn builtin_theme(name: &str) -> Option<Theme> {
+    let name = if name.eq_ignore_ascii_case(UPSTREAM_DEFAULT_THEME) { DEFAULT_THEME } else { name };
+    builtin_themes().into_iter().find(|t| t.name.eq_ignore_ascii_case(name))
+}
+
+/// The first built-in theme's name, and the name it had in the program this one is based on.
+pub const DEFAULT_THEME: &str = "Gradespace Slides";
+pub const UPSTREAM_DEFAULT_THEME: &str = "DeckCraft"; // brand-ok: read from older presentations and scripts
+
 /// Our original built-in themes (shown in Design ▸ Themes). Colours and names are our own.
 pub fn builtin_themes() -> Vec<Theme> {
     let t = |name: &str, colors: ColorScheme, major: &str, minor: &str| Theme {
@@ -190,9 +202,9 @@ pub fn builtin_themes() -> Vec<Theme> {
     };
     vec![
         t(
-            "DeckCraft",
+            "Gradespace Slides",
             scheme(
-                "DeckCraft",
+                "Gradespace Slides",
                 ["000000", "FFFFFF", "1E2B3C", "EDEBE7", "2E6FD8", "F26B1D", "2EA36F", "8A5CD8", "D83F6B", "E3B21C", "2E6FD8", "7A5BA6"],
             ),
             "Inter",

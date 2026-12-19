@@ -9,7 +9,7 @@
       "purpose": "native padded Mac 1024 master; not upscaled from 256"
     },
     {
-      "path": "assets/app-icon/hicolor/256x256/apps/ai.storyteller.deckcraft.png",
+      "path": "assets/app-icon/hicolor/256x256/apps/com.gradespace.slides.png",
       "sha256": "66343901b993332bceadf13277e6a028b80b2fb3a1e215b841c855be731e5130",
       "purpose": "stable 256 window icon the nightly icon replaces"
     }

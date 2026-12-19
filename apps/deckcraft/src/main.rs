@@ -128,7 +128,7 @@ fn services(native_wayland: bool) -> Services {
                 "theme" => d.add_filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).add_filter("Office Theme", &["thmx"]),
                 _ => d
                     .add_filter("Presentations", &["deckcraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps"])
-                    .add_filter("DeckCraft", &["deckcraft"])
+                    .add_filter("Gradespace Slides", &["deckcraft"])
                     .add_filter("PowerPoint", &["pptx", "potx", "ppsx"])
                     .add_filter("PowerPoint 97-2003", &["ppt", "pot", "pps"])
                     .add_filter("Outline", &["txt", "md"]),
@@ -206,7 +206,7 @@ fn app_icon() -> Option<egui::IconData> {
     #[cfg(deckcraft_nightly_v1)]
     let png: &[u8] = include_bytes!("../../../assets/app-icon/deckcraft-nightly.png");
     #[cfg(not(deckcraft_nightly_v1))]
-    let png: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.deckcraft.png");
+    let png: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/com.gradespace.slides.png");
     eframe::icon_data::from_png_bytes(png).map_err(|e| log::warn!("app icon: {e}")).ok()
 }
 
@@ -219,7 +219,8 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
     if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 && (build_flavor::version_query(&argv) || launch_profile::version_query(&argv))
     {
         use std::io::Write as _;
-        let _ = writeln!(std::io::stdout(), "DeckCraft {}", build_flavor::version(build_flavor::COMPILED, deckcraft_ui_egui::flavor::version()));
+        let _ =
+            writeln!(std::io::stdout(), "Gradespace Slides {}", build_flavor::version(build_flavor::COMPILED, deckcraft_ui_egui::flavor::version()));
         return None;
     }
     let early = launch_profile::parse(argv)
@@ -266,18 +267,18 @@ fn refusal_dialog(flavor: build_flavor::BuildFlavor, desktop_session: bool, maco
 }
 
 fn report_launch_profile_error(error: &str) {
-    eprintln!("DeckCraft launch profile: {error}");
+    eprintln!("Gradespace Slides launch profile: {error}");
     let desktop_session = cfg!(windows)
         || cfg!(target_os = "macos")
         || (cfg!(target_os = "linux") && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty())));
     if refusal_dialog(build_flavor::COMPILED, desktop_session, cfg!(target_os = "macos")) {
         if let Err(error) = initialize_nightly_process_identity() {
-            eprintln!("DeckCraft launch profile: {error}");
+            eprintln!("Gradespace Slides launch profile: {error}");
             return;
         }
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let _ = rfd::MessageDialog::new()
-            .set_title("DeckCraft Nightly")
+            .set_title("Gradespace Slides Nightly")
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -297,7 +298,7 @@ fn main() -> eframe::Result {
         option_env!("DECKCRAFT_BUILD_SHA"),
     )
     .unwrap_or_else(|error| {
-        eprintln!("DeckCraft Nightly session state: {error}");
+        eprintln!("Gradespace Slides Nightly session state: {error}");
         (None, false)
     });
     let previous_unclean = watch.as_ref().is_some_and(nightly_session::Session::previous_unclean);
@@ -313,7 +314,7 @@ fn main() -> eframe::Result {
         && let Some(done) = craft_update::self_update::finish(&deckcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
         if let Err(e) = done {
-            eprintln!("DeckCraft update helper failed: {e}");
+            eprintln!("Gradespace Slides update helper failed: {e}");
             std::process::exit(1);
         }
         return Ok(());
@@ -332,10 +333,12 @@ fn main() -> eframe::Result {
         }
         Startup::Run { control_port, files, sample, show } => (control_port, files, sample, show),
     };
-    log::info!("DeckCraft {} ({} {})", deckcraft_ui_egui::flavor::version(), std::env::consts::OS, std::env::consts::ARCH);
+    log::info!("Gradespace Slides {} ({} {})", deckcraft_ui_egui::flavor::version(), std::env::consts::OS, std::env::consts::ARCH);
 
     // The log file lives under the settings directory; opened after the arguments, so `--help` and
     // `--version` leave no file behind. Records logged until now are written to it first.
+    // Gradespace Slides: before anything creates our folder, bring over the old one's contents.
+    app_dirs::copy_upstream_folders();
     if let Some(logger) = logger {
         match app_dirs::config_dir().map(|d| logger.attach_dir(&d.join(logging::LOG_DIR))) {
             Some(Ok(path)) => log::info!("log file {}", path.display()),
@@ -368,7 +371,7 @@ fn main() -> eframe::Result {
         display::Choice::None => {
             // winit's own error says little to someone who started DeckCraft from a console.
             log::error!("no display: DISPLAY and WAYLAND_DISPLAY are not set");
-            eprintln!("DeckCraft needs a graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set.");
+            eprintln!("Gradespace Slides needs a graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set.");
             false
         }
     };
@@ -414,10 +417,8 @@ fn main() -> eframe::Result {
                 app.services.displays = Some(Box::new(move || display_count(&window)));
             }
             load_prefs(&mut app);
-            if !nightly {
-                // Nightly is managed by ArtCraft Launcher: no self-update prompt or stable feed.
-                app.enable_update_checks();
-            }
+            // Gradespace Slides: no update check at start. Help > Check for Updates… is answered
+            // locally (`updates_ui::gradespace_check`): upstream's releases would replace this program.
             // AutoRecover: reopen what a previous run left unsaved, then keep it current.
             if std::env::var_os("DECKCRAFT_NO_RECOVERY").is_none() {
                 app.session.recovery_dir = app_dirs::recovery_dir();
@@ -431,9 +432,9 @@ fn main() -> eframe::Result {
                 deckcraft_engine::spell::set_user_dictionary_path(dictionary);
             }
             if session_unavailable {
-                app.set_status("Another DeckCraft Nightly window owns this profile: its session health is unavailable here.");
+                app.set_status("Another Gradespace Slides Nightly window owns this profile: its session health is unavailable here.");
             } else if previous_unclean {
-                app.set_status("DeckCraft Nightly closed unexpectedly last time.");
+                app.set_status("Gradespace Slides Nightly closed unexpectedly last time.");
                 creator_notice.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             app.integrated_titlebar = cfg!(target_os = "macos");
@@ -544,7 +545,7 @@ mod tests {
     #[test]
     fn both_crates_agree_on_the_compiled_channel() {
         assert_eq!(build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1, deckcraft_ui_egui::flavor::is_nightly());
-        assert_eq!(deckcraft_ui_egui::os_window::name_for(deckcraft_ui_egui::os_window::LaunchIdentity::NightlyV1), "DeckCraft Nightly");
+        assert_eq!(deckcraft_ui_egui::os_window::name_for(deckcraft_ui_egui::os_window::LaunchIdentity::NightlyV1), "Gradespace Slides Nightly");
     }
 
     /// The exit hook (the Nightly session record) runs once, on the one exit path macOS has.
@@ -618,7 +619,7 @@ mod tests {
     fn every_desktop_offers_the_same_file_types() {
         let plist = include_str!("../../../packaging/macos/Info.plist.in");
         let wxs = include_str!("../../../packaging/windows/deckcraft.wxs");
-        let desktop = include_str!("../../../packaging/linux/ai.storyteller.deckcraft.desktop");
+        let desktop = include_str!("../../../packaging/linux/com.gradespace.slides.desktop");
 
         let mut mac = plist_strings(plist, "CFBundleTypeExtensions");
         // The native type is declared by its UTI; its extension is in the exported type.

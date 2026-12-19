@@ -15,7 +15,7 @@ fn new_presentation_is_valid() {
     let s = &p.slides[0];
     let (m, l) = p.master_for(s).unwrap();
     assert_eq!(l.unwrap().kind, LayoutType::Title);
-    assert_eq!(m.theme.name, "DeckCraft");
+    assert_eq!(m.theme.name, "Gradespace Slides");
     // Title slide has a centred title and a subtitle.
     let kinds: Vec<_> = s.shapes.iter().filter_map(|x| x.ph_type()).collect();
     assert_eq!(kinds, vec![PhType::CtrTitle, PhType::SubTitle]);
@@ -354,4 +354,15 @@ fn hide_during_show_keeps_audio_hidden_while_playing() {
     assert!(!clip(false, false).hidden_during_show(true), "audio, unflagged, playing");
     assert!(!clip(true, false).hidden_during_show(false), "video, unflagged, idle");
     assert!(!clip(true, false).hidden_during_show(true), "video, unflagged, playing");
+}
+
+/// Gradespace Slides: the first theme is ours by name, and its name in the program this one is
+/// based on still finds it.
+#[test]
+fn the_first_theme_is_found_under_its_old_name_too() {
+    use crate::theme::{DEFAULT_THEME, UPSTREAM_DEFAULT_THEME, builtin_theme, builtin_themes};
+    assert_eq!(builtin_themes()[0].name, DEFAULT_THEME);
+    assert_eq!(builtin_theme(UPSTREAM_DEFAULT_THEME).map(|t| t.name), Some(DEFAULT_THEME.to_string()));
+    assert_eq!(builtin_theme("nocturne").map(|t| t.name), Some("Nocturne".to_string()));
+    assert!(builtin_theme("No such theme").is_none());
 }

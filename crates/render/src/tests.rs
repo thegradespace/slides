@@ -2015,7 +2015,7 @@ fn metafile_skewed_bitmap_is_drawn_with_its_transform() {
 
     let image = std::sync::Arc::new(MetafileImage { width: 2, height: 2, rgba: [255, 0, 0, 255].repeat(4) });
     let xf = Affine::translate((25.0, 25.0)) * Affine::new([1.0, 0.25, 0.2, 1.0, 0.0, 0.0]) * Affine::scale(24.0);
-    let bytes = emf(&[Op::Image { image, xf, opacity: 1.0 }], Rect::new(0.0, 0.0, 100.0, 100.0), "DeckCraft", "skewed bitmap").expect("EMF");
+    let bytes = emf(&[Op::Image { image, xf, opacity: 1.0 }], Rect::new(0.0, 0.0, 100.0, 100.0), "Gradespace Slides", "skewed bitmap").expect("EMF");
     let img = crate::metafile::rasterize(&bytes, 160).expect("raster");
     let red: Vec<_> = img.enumerate_pixels().filter(|(_, _, p)| p[0] > 180 && p[1] < 80 && p[3] > 128).collect();
     assert!(red.len() > 100, "the transformed image is visible: {} red pixels", red.len());
@@ -2052,7 +2052,7 @@ fn metafile_clip_path_and_nondefault_pen_geometry_are_applied() {
         Op::Stroke { path: miter, pen: pen(Join::Miter) },
         Op::Unclip,
     ];
-    let bytes = emf(&ops, Rect::new(0.0, 0.0, 100.0, 100.0), "DeckCraft", "clipped strokes").expect("EMF");
+    let bytes = emf(&ops, Rect::new(0.0, 0.0, 100.0, 100.0), "Gradespace Slides", "clipped strokes").expect("EMF");
     let img = crate::metafile::rasterize(&bytes, 160).expect("raster");
     assert!(img.get_pixel(80, 40)[0] > 180, "inside the clip path is filled");
     assert_eq!(img.get_pixel(8, 80)[3], 0, "outside the clip path remains transparent");

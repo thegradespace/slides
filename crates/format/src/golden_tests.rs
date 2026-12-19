@@ -14,7 +14,7 @@ use deckcraft_model::{MediaId, MediaItem, Presentation, Shape, ShapeId, ShapeKin
 use super::{load_checked, save_as};
 
 /// A fixed generator, so the golden bytes don't change with the app's version.
-const GENERATOR: &str = "DeckCraft golden";
+const GENERATOR: &str = "Gradespace Slides golden";
 
 fn golden(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join(name)

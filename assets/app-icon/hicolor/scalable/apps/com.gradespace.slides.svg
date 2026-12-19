@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Gradespace Slides: the Gradespace ring on the app's orange tile, with a slide inside it. -->
+  <defs>
+    <linearGradient id="n" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C2620A"/>
+      <stop offset="1" stop-color="#6B3304"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#n)"/>
+  <path d="M374.6 156 A154 154 0 1 0 374.6 356" fill="none" stroke="#FFFFFF" stroke-width="64"/>
+  <rect x="190" y="206" width="124" height="88" rx="10" fill="none" stroke="#FFD9B3" stroke-width="20" stroke-linejoin="round"/>
+  <path d="M214 234 H270" fill="none" stroke="#FFD9B3" stroke-width="14" stroke-linecap="round"/>
+  <path d="M238 254 L238 280 L262 267 Z" fill="#FFD9B3" stroke="#FFD9B3" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="330" y="286" width="72" height="28" rx="14" fill="#FFD9B3"/>
+</svg>

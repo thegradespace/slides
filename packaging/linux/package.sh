@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and package DeckCraft for Linux (<arch> is x86_64 or aarch64, or riscv64 when cross-compiling):
+# Build and package Gradespace Slides for Linux (<arch> is x86_64 or aarch64, or riscv64 when cross-compiling):
 #
 #   $DIST/deckcraft-<version>-linux-<arch>.AppImage  any distro with glibc >= the build host's
 #   $DIST/deckcraft-<version>-linux-<arch>.AppImage.zsync  delta updates (needs zsyncmake)
@@ -17,7 +17,7 @@ set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.deckcraft
+APP_ID=com.gradespace.slides
 
 verify_sha256() {
   local expected="$1"
@@ -49,7 +49,7 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64; DEB_ARCH=arm64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-export DECKCRAFT_MAINTAINER="${DECKCRAFT_MAINTAINER:-DeckCraft maintainers <deckcraft@storyteller.ai>}"
+export DECKCRAFT_MAINTAINER="${DECKCRAFT_MAINTAINER:-Gradespace Slides maintainers <support@thegradespace.com>}"
 IS_NIGHTLY=0
 if [[ "${DECKCRAFT_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
   IS_NIGHTLY=1
@@ -63,7 +63,7 @@ if [[ -n "$ARCH_TAR_DIR" && "$IS_NIGHTLY" != 1 ]]; then
   exit 2
 fi
 
-echo "==> DeckCraft $VERSION for Linux $ARCH ($FORMATS, channel=${DECKCRAFT_BUILD_CHANNEL:-stable})"
+echo "==> Gradespace Slides $VERSION for Linux $ARCH ($FORMATS, channel=${DECKCRAFT_BUILD_CHANNEL:-stable})"
 
 if [[ "$SKIP_BUILD" = 0 ]]; then
   if [[ -n "${CROSS_TARGET:-}" ]]; then
@@ -121,7 +121,7 @@ if has tar; then
     TAR_DESK="$WORK/tar/$BASENAME/share/applications/$APP_ID.desktop"
     sed -e "s#^Exec=deckcraft\([[:space:]]\|$\)#Exec=deckcraft-nightly\1#" \
         -e "s|^TryExec=deckcraft$|TryExec=deckcraft-nightly|" \
-        -e "s|^Name=DeckCraft$|Name=DeckCraft Nightly|" \
+        -e "s|^Name=Gradespace Slides$|Name=Gradespace Slides Nightly|" \
         -e '/^MimeType=/d' \
         "$TAR_DESK" >"$TAR_DESK.tmp"
     mv "$TAR_DESK.tmp" "$TAR_DESK"
@@ -171,12 +171,12 @@ if has deb || has rpm; then
     sed -e "s#^Exec=deckcraft\([[:space:]]\|$\)#Exec=$NFPM_BIN\1#" \
         -e "s|^TryExec=deckcraft$|TryExec=$NFPM_BIN|" \
         -e "s|^Icon=$APP_ID$|Icon=$NIGHTLY_DESK_ID|" \
-        -e "s|^Name=DeckCraft$|Name=DeckCraft Nightly|" \
+        -e "s|^Name=Gradespace Slides$|Name=Gradespace Slides Nightly|" \
         -e '/^MimeType=/d' \
         "$NFPM_STAGE/usr/share/applications/$APP_ID.desktop" >"$NFPM_STAGE/usr/share/applications/$NIGHTLY_DESK_ID.desktop"
     rm -f "$NFPM_STAGE/usr/share/applications/$APP_ID.desktop"
     sed -e "s|<id>$APP_ID</id>|<id>$NIGHTLY_DESK_ID</id>|g" \
-        -e "s|<name>DeckCraft</name>|<name>DeckCraft Nightly</name>|g" \
+        -e "s|<name>Gradespace Slides</name>|<name>Gradespace Slides Nightly</name>|g" \
         -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$NIGHTLY_DESK_ID.desktop</launchable>|g" \
         -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$NIGHTLY_DESK_ID</icon>|g" \
         -e "s|<binary>deckcraft</binary>|<binary>$NFPM_BIN</binary>|g" \
@@ -218,11 +218,11 @@ if has appimage; then
     echo "no pinned AppImage runtime for $ARCH; build the AppImage on x86_64 or aarch64" >&2
     exit 2
   fi
-  APPDIR="$WORK/DeckCraft.AppDir"
+  APPDIR="$WORK/GradespaceSlides.AppDir"
   cp -R "$STAGE" "$APPDIR"
   if [[ "$IS_NIGHTLY" = 1 ]]; then
     # Not a symlink: the nightly AppImage starts the app with its launch profile, so an AppImage
-    # run is isolated like the distro package even without the ArtCraft Launcher. The GUI takes
+    # run is isolated like the distro package even without the Gradespace Suite. The GUI takes
     # the name the launcher looks for, and the entry names the launcher for integrations that
     # read it.
     install -Dm755 "$APPDIR/usr/bin/deckcraft" "$APPDIR/usr/bin/deckcraft-bin"
@@ -239,7 +239,7 @@ if has appimage; then
     sed -e "s#^Exec=deckcraft\([[:space:]]\|$\)#Exec=deckcraft-nightly\1#" \
         -e "s|^TryExec=deckcraft$|TryExec=deckcraft-nightly|" \
         -e "s|^Icon=$APP_ID$|Icon=$APPIMAGE_ID|" \
-        -e "s|^Name=DeckCraft$|Name=DeckCraft Nightly|" \
+        -e "s|^Name=Gradespace Slides$|Name=Gradespace Slides Nightly|" \
         -e '/^MimeType=/d' \
         "$APPDIR/usr/share/applications/$APP_ID.desktop" >"$APPDIR/usr/share/applications/$APPIMAGE_ID.desktop"
     rm -f "$APPDIR/usr/share/applications/$APP_ID.desktop"
@@ -293,7 +293,7 @@ if has appimage; then
   # fetch only the blocks that changed in a newer release, through the .zsync published next to
   # each AppImage on GitHub Releases. `latest` is the newest published release that is not a
   # pre-release. A fork's builds point at its own releases through GITHUB_REPOSITORY.
-  REPO="${GITHUB_REPOSITORY:-storytold/deckcraft}"
+  REPO="${GITHUB_REPOSITORY:-thegradespace/slides}"
   UPDATE_ARGS=()
   if [[ "$IS_NIGHTLY" = 0 ]]; then
     UPDATE_INFO="gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|deckcraft-*-linux-$ARCH.AppImage.zsync"

@@ -257,7 +257,9 @@ fn draw_clipboard_to_drawing(p: &Pen<'_>, icon: Icon) -> bool {
         I::ShapeEffects => {
             p.rect((6.0, 8.0, 18.5, 20.5), 2.0, K.a(0.25), N);
             p.rect((3.0, 5.0, 15.5, 17.5), 2.0, B, N);
-            p.sparkle((19.0, 5.0), 4.0, Y);
+            // Gradespace Slides: a glow (a dot in a ring), not a sparkle.
+            p.circle((19.0, 5.0), 3.6, N, Y);
+            p.dot((19.0, 5.0), 1.8, Y);
         }
         I::TextFill => {
             p.letter_a(4.5, 2.5, 19.5, 17.0, B, 1.5);
@@ -271,7 +273,9 @@ fn draw_clipboard_to_drawing(p: &Pen<'_>, icon: Icon) -> bool {
         }
         I::TextEffects => {
             p.letter_a(3.0, 5.0, 17.0, 21.0, PU, 1.3);
-            p.sparkle((19.0, 5.0), 4.5, Y);
+            // Gradespace Slides: a glow (a dot in a ring), not a sparkle.
+            p.circle((19.0, 5.0), 4.0, N, Y);
+            p.dot((19.0, 5.0), 2.0, Y);
         }
         I::EditShape => {
             let a = (4.0, 19.0);
@@ -1268,9 +1272,19 @@ fn draw_chrome_and_status(p: &Pen<'_>, icon: Icon) -> bool {
             p.circle((16.0, 9.0), 1.8, N, K);
             p.line(&[(2.5, 17.5), (8.5, 11.0), (14.0, 16.5), (16.5, 14.0), (21.5, 18.5)], K);
         }
-        I::Sparkle => {
-            p.sparkle((10.5, 13.0), 9.0, PU);
-            p.sparkle((19.0, 5.0), 3.8, Y);
+        // Gradespace Slides: a crescent moon for the dark appearance, in place of upstream's sparkles.
+        I::Moon => {
+            let (oc, or, ic, ir) = ((11.5, 12.5), 9.0, (16.5, 7.5), 7.5);
+            let inside = |p: &P2, c: P2, r: f32| (p.0 - c.0).hypot(p.1 - c.1) < r;
+            let mut pts: Vec<P2> = arc_pts(oc, or, or, -45.0, 315.0).into_iter().filter(|q| !inside(q, ic, ir)).collect();
+            let mut inner: Vec<P2> = arc_pts(ic, ir, ir, -45.0, 315.0).into_iter().filter(|q| inside(q, oc, or)).collect();
+            let end = pts.last().copied().unwrap_or(oc);
+            let near = |q: Option<&P2>| q.map_or(f32::MAX, |q| (q.0 - end.0).hypot(q.1 - end.1));
+            if near(inner.last()) < near(inner.first()) {
+                inner.reverse();
+            }
+            pts.extend(inner);
+            p.shape(&pts, PU, N);
         }
         I::Palette => {
             let mut pts = arc_pts((12.0, 12.0), 9.8, 9.5, 70.0, 380.0);

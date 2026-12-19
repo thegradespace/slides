@@ -63,8 +63,8 @@ pub fn install_headless(ctx: &egui::Context) {
 /// Who DeckCraft is to the framework's dialogs (the update dialogs show its name and icon).
 pub(crate) fn host() -> Arc<Host> {
     Arc::new(
-        Host::builder(AppInfo { id: "deckcraft", name: "DeckCraft", version: env!("CARGO_PKG_VERSION") })
-            .icon_png(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.deckcraft.png"))
+        Host::builder(AppInfo { id: "deckcraft", name: "Gradespace Slides", version: env!("CARGO_PKG_VERSION") })
+            .icon_png(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.gradespace.slides.png"))
             .build(),
     )
 }
@@ -82,7 +82,11 @@ impl SlideApp {
     fn frame_input(&mut self, _output: FrameOutput) -> FrameInput {
         let mode = if self.ui.brightness == crate::theme::Brightness::Dark { craft_theme::Mode::Dark } else { craft_theme::Mode::Light };
         // The slide show and the canvas read Ctrl/Cmd+wheel themselves, so a smooth Ctrl+wheel stays a wheel event.
-        let root = RootEnv::new().mode(mode).scale(Scale::new(self.ui.ui_scale.clamp(0.5, 3.0))).ctrl_wheel_pinch(false);
+        let mut root = RootEnv::new().mode(mode).scale(Scale::new(self.ui.ui_scale.clamp(0.5, 3.0))).ctrl_wheel_pinch(false);
+        // Gradespace Slides: the framework's dialogs draw with the Gradespace theme, as the chrome does.
+        if let Some(theme) = crate::brand::theme() {
+            root = root.library_theme(theme);
+        }
         FrameInput::new(root).host(Arc::clone(&self.framework_host))
     }
 

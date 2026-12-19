@@ -7,13 +7,13 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>DeckCraft</string>
+  <string>Gradespace Slides</string>
   <key>CFBundleName</key>
-  <string>DeckCraft</string>
+  <string>Gradespace Slides</string>
   <key>CFBundleExecutable</key>
-  <string>DeckCraft</string>
+  <string>Gradespace Slides</string>
   <key>CFBundleIdentifier</key>
-  <string>ai.storyteller.deckcraft</string>
+  <string>com.gradespace.slides</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundlePackageType</key>
@@ -29,7 +29,7 @@
   <key>DeckCraftBuildCommit</key>
   <string>@BUILD_SHA@</string>
   <key>CFBundleIconFile</key>
-  <string>DeckCraft</string>
+  <string>GradespaceSlides</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
   <!-- Must match MACOSX_DEPLOYMENT_TARGET in package.sh. Big Sur is the first release on
@@ -43,27 +43,27 @@
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
   <key>NSHumanReadableCopyright</key>
-  <string>Copyright © the DeckCraft authors. MIT OR Apache-2.0.</string>
+  <string>Copyright © the DeckCraft authors; Gradespace changes © Gradespace Ltd. MIT OR Apache-2.0.</string>
 
-  <!-- The documents DeckCraft opens, so Finder's Open With and "Change All" can offer it (the
+  <!-- The documents Gradespace Slides opens, so Finder's Open With and "Change All" can offer it (the
        Apple events arrive through apps/deckcraft/src/apple_events.rs). PowerPoint stays the
-       preferred app for its formats unless the user picks DeckCraft. The same set as the Windows
+       preferred app for its formats unless the user picks Gradespace Slides. The same set as the Windows
        installer (deckcraft.wxs) and the Linux desktop file; a test in apps/deckcraft keeps
        them equal. -->
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>DeckCraft Presentation</string>
+      <string>Gradespace Slides Presentation</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Owner</string>
       <key>CFBundleTypeIconFile</key>
-      <string>DeckCraft</string>
+      <string>GradespaceSlides</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>ai.storyteller.deckcraft.presentation</string>
+        <string>com.gradespace.slides.presentation</string>
       </array>
     </dict>
     <dict>
@@ -135,21 +135,21 @@
     </dict>
   </array>
 
-  <!-- DeckCraft's own format: a zip of a JSON manifest plus media. -->
+  <!-- Gradespace Slides' own format: a zip of a JSON manifest plus media. -->
   <key>UTExportedTypeDeclarations</key>
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>ai.storyteller.deckcraft.presentation</string>
+      <string>com.gradespace.slides.presentation</string>
       <key>UTTypeDescription</key>
-      <string>DeckCraft Presentation</string>
+      <string>Gradespace Slides Presentation</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
         <string>public.presentation</string>
       </array>
       <key>UTTypeIconFile</key>
-      <string>DeckCraft</string>
+      <string>GradespaceSlides</string>
       <key>UTTypeTagSpecification</key>
       <dict>
         <key>public.filename-extension</key>

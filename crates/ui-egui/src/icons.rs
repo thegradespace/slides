@@ -307,7 +307,7 @@ icons! {
     DragHandle => "drag-handle",
     Star => "star",
     Image => "image",
-    Sparkle => "sparkle",
+    Moon => "moon",
     Palette => "palette",
     Grid => "grid",
     List => "list",

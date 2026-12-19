@@ -50,10 +50,10 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "DeckCraft Nightly" } else { "DeckCraft" })
-        .set("FileDescription", if nightly { "DeckCraft Nightly presentations" } else { "DeckCraft presentations" })
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the DeckCraft authors. MIT OR Apache-2.0.")
+        .set("ProductName", if nightly { "Gradespace Slides Nightly" } else { "Gradespace Slides" })
+        .set("FileDescription", if nightly { "Gradespace Slides Nightly presentations" } else { "Gradespace Slides presentations" })
+        .set("CompanyName", "Gradespace Ltd")
+        .set("LegalCopyright", "Copyright (c) the DeckCraft authors; Gradespace changes copyright (c) Gradespace Ltd. MIT OR Apache-2.0.")
         .set("OriginalFilename", "deckcraft.exe")
         .set("InternalName", "deckcraft");
     if nightly {

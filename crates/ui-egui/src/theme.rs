@@ -32,7 +32,7 @@ pub struct Tokens {
     pub hover: Color32,
     pub pressed: Color32,
     pub selected: Color32,
-    /// DeckCraft's accent (tabs underline, selected thumbnail, primary buttons).
+    /// The interface accent (tabs underline, selected thumbnail, primary buttons).
     pub accent: Color32,
     pub accent_text: Color32,
     pub contextual: Color32,
@@ -53,67 +53,70 @@ pub struct Tokens {
 }
 
 impl Tokens {
+    // Gradespace Slides: the colours of the Gradespace theme (`brand::THEME_JSON`, the same file the
+    // framework's dialogs draw with; `brand::tests` keeps the two equal), with the interface accent
+    // in Gradespace blue. Colours the theme file has no key for are tinted to match.
     pub fn light() -> Self {
         Tokens {
             dark: false,
-            chrome: Color32::from_rgb(0xF5, 0xF5, 0xF5),
-            card: Color32::WHITE,
-            card_border: Color32::from_rgb(0xE3, 0xE3, 0xE3),
-            text_field: Color32::from_rgb(0xEB, 0xEB, 0xEB),
-            canvas: Color32::from_rgb(0xF0, 0xF0, 0xF0),
-            text: Color32::from_rgb(0x24, 0x24, 0x24),
-            text_dim: Color32::from_rgb(0x5C, 0x5C, 0x5C),
-            text_faint: Color32::from_rgb(0x99, 0x99, 0x99),
-            border: Color32::from_rgb(0xD6, 0xD6, 0xD6),
-            separator: Color32::from_rgb(0xE1, 0xE1, 0xE1),
-            hover: Color32::from_rgb(0xEB, 0xEB, 0xEB),
-            pressed: Color32::from_rgb(0xDE, 0xDE, 0xDE),
-            selected: Color32::from_rgb(0xE6, 0xE6, 0xE6),
-            accent: Color32::from_rgb(0xD9, 0x5A, 0x1A),
-            accent_text: Color32::WHITE,
-            contextual: Color32::from_rgb(0xC2, 0x4E, 0x14),
+            chrome: rgb(0xf3f4f8),
+            card: rgb(0xffffff),
+            card_border: rgb(0xdfe2ec),
+            text_field: rgb(0xe6e8f2),
+            canvas: rgb(0xe7e9f1),
+            text: rgb(0x14162b),
+            text_dim: rgb(0x4a4f66),
+            text_faint: rgb(0x575d77),
+            border: rgb(0xdfe2ec),
+            separator: rgb(0xdfe2ec),
+            hover: rgb(0xe6e8f2),
+            pressed: rgb(0xdcdfed),
+            selected: rgb(0xdcdaf9),
+            accent: rgb(0x241ad0),
+            accent_text: rgb(0xffffff),
+            contextual: rgb(0x241ad0),
             selection: Color32::from_rgb(0x7A, 0x7A, 0x7A),
             handle_fill: Color32::WHITE,
             handle_stroke: Color32::from_rgb(0x6E, 0x6E, 0x6E),
-            guide: Color32::from_rgb(0xE8, 0x5D, 0x2A),
+            guide: rgb(0x241ad0),
             caret: Color32::BLACK,
-            text_selection: Color32::from_rgba_unmultiplied(0x5A, 0x8F, 0xE0, 90),
+            text_selection: Color32::from_rgba_unmultiplied(0x24, 0x1A, 0xD0, 70),
             field_bg: Color32::WHITE,
-            control: Color32::from_rgb(0xD6, 0xD6, 0xD6),
-            control_hover: Color32::from_rgb(0xC8, 0xC8, 0xC8),
-            control_pressed: Color32::from_rgb(0xBC, 0xBC, 0xBC),
+            control: rgb(0xcfd2df),
+            control_hover: rgb(0xc2c6d6),
+            control_pressed: rgb(0xb4b9cc),
             shadow: Color32::from_black_alpha(28),
         }
     }
     pub fn dark() -> Self {
         Tokens {
             dark: true,
-            chrome: Color32::from_rgb(0x26, 0x26, 0x26),
-            card: Color32::from_rgb(0x33, 0x33, 0x33),
-            card_border: Color32::from_rgb(0x44, 0x44, 0x44),
-            text_field: Color32::from_rgb(0x2A, 0x2A, 0x2A),
-            canvas: Color32::from_rgb(0x1E, 0x1E, 0x1E),
-            text: Color32::from_rgb(0xEE, 0xEE, 0xEE),
-            text_dim: Color32::from_rgb(0xBB, 0xBB, 0xBB),
-            text_faint: Color32::from_rgb(0x88, 0x88, 0x88),
-            border: Color32::from_rgb(0x4A, 0x4A, 0x4A),
-            separator: Color32::from_rgb(0x48, 0x48, 0x48),
-            hover: Color32::from_rgb(0x40, 0x40, 0x40),
-            pressed: Color32::from_rgb(0x4C, 0x4C, 0x4C),
-            selected: Color32::from_rgb(0x47, 0x47, 0x47),
-            accent: Color32::from_rgb(0xF2, 0x6B, 0x1D),
-            accent_text: Color32::WHITE,
-            contextual: Color32::from_rgb(0xF5, 0x8A, 0x4B),
+            chrome: rgb(0x0f1120),
+            card: rgb(0x171a2b),
+            card_border: rgb(0x2b2f47),
+            text_field: rgb(0x0f1120),
+            canvas: rgb(0x0b0d19),
+            text: rgb(0xeef0fa),
+            text_dim: rgb(0xb4b9cf),
+            text_faint: rgb(0x9ba1ba),
+            border: rgb(0x2b2f47),
+            separator: rgb(0x2b2f47),
+            hover: rgb(0x22263c),
+            pressed: rgb(0x2a2e48),
+            selected: rgb(0x34316a),
+            accent: rgb(0x9d97ff),
+            accent_text: rgb(0x0f1120),
+            contextual: rgb(0xb5b0ff),
             selection: Color32::from_rgb(0xAA, 0xAA, 0xAA),
             handle_fill: Color32::WHITE,
             handle_stroke: Color32::from_rgb(0x6E, 0x6E, 0x6E),
-            guide: Color32::from_rgb(0xF2, 0x8A, 0x4B),
+            guide: rgb(0x9d97ff),
             caret: Color32::BLACK,
-            text_selection: Color32::from_rgba_unmultiplied(0x5A, 0x8F, 0xE0, 90),
-            field_bg: Color32::from_rgb(0x2A, 0x2A, 0x2A),
-            control: Color32::from_rgb(0x2A, 0x2A, 0x2A),
-            control_hover: Color32::from_rgb(0x40, 0x40, 0x40),
-            control_pressed: Color32::from_rgb(0x4C, 0x4C, 0x4C),
+            text_selection: Color32::from_rgba_unmultiplied(0x9D, 0x97, 0xFF, 80),
+            field_bg: rgb(0x0f1120),
+            control: rgb(0x0f1120),
+            control_hover: rgb(0x22263c),
+            control_pressed: rgb(0x2a2e48),
             shadow: Color32::from_black_alpha(90),
         }
     }
@@ -126,6 +129,11 @@ impl Tokens {
     pub fn get(ctx: &egui::Context) -> Self {
         if ctx.global_style().visuals.dark_mode { Self::dark() } else { Self::light() }
     }
+}
+
+/// `0xRRGGBB` as an opaque colour.
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
 /// Apply tokens to egui's style.

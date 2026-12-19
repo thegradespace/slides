@@ -12,7 +12,7 @@ use crate::SlideApp;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What Help > Check for Updates… answers in Nightly, which ArtCraft Launcher updates.
-pub(crate) const NIGHTLY_UPDATES: &str = "DeckCraft Nightly is updated by ArtCraft Launcher";
+pub(crate) const NIGHTLY_UPDATES: &str = "Gradespace Slides Nightly is updated by Gradespace Suite";
 
 pub(crate) struct Runtime {
     updater: Updater,
@@ -25,10 +25,18 @@ pub(crate) struct Runtime {
     stable_services: bool,
 }
 
+/// Gradespace Slides: the answer to every update check. Upstream's updater would fetch upstream's
+/// release and replace this program with it, so the check is answered here and nothing is
+/// contacted. Gradespace's own update channel replaces this.
+pub(crate) fn gradespace_check() -> craft_update::updater::CheckSource {
+    let why = "This copy of Gradespace Slides does not update itself. New versions come from Gradespace.".to_string();
+    std::sync::Arc::new(move || Err(why.clone().into()))
+}
+
 impl Default for Runtime {
     fn default() -> Self {
         Self {
-            updater: Updater::new(&crate::UPDATE_APP, VERSION),
+            updater: Updater::new(&crate::UPDATE_APP, VERSION).with_source(gradespace_check()),
             enabled: false,
             check_requested: false,
             stable_services: crate::os_window::stable_services_allowed(),
@@ -128,6 +136,13 @@ fn answer(rt: &mut Runtime, ctx: &egui::Context, result: DialogResult<CheckChoic
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_update_check_never_reaches_the_network_and_names_us() {
+        let error = gradespace_check()().err().map(|e| format!("{e:?}")).unwrap_or_default();
+        assert!(error.contains("Gradespace Slides does not update itself"), "{error}");
+        assert!(!crate::brand::names_upstream(&error), "{error}");
+    }
 
     #[test]
     fn an_offered_release_opens_the_prompt() {

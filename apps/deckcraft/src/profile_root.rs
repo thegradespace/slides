@@ -101,14 +101,18 @@ fn forbidden_roots(platform: Platform, env: &impl Fn(&str) -> Option<OsString>, 
         Platform::Windows => {
             let mut roots = ["APPDATA", "LOCALAPPDATA"]
                 .into_iter()
-                .map(|key| required_base(env, key).map(|p| p.join("DeckCraft")))
+                .map(|key| required_base(env, key).map(|p| p.join("Gradespace Slides")))
                 .collect::<Result<Vec<_>, _>>()?;
+            // Gradespace Slides: the folders of the program it is based on are off limits too.
+            for key in ["APPDATA", "LOCALAPPDATA"] {
+                roots.push(required_base(env, key)?.join(crate::app_dirs::UPSTREAM_FOLDER));
+            }
             // The MSI's default per-user and per-machine folders (install-policy.wxi). A custom
             // install folder is not known here; the executable's own folder is fenced below.
-            roots.push(required_base(env, "LOCALAPPDATA")?.join("Programs").join("ArtCraft").join("DeckCraft"));
+            roots.push(required_base(env, "LOCALAPPDATA")?.join("Programs").join("Gradespace").join("Gradespace Slides"));
             for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
                 if let Some(base) = env(key).filter(|v| !v.is_empty()) {
-                    roots.push(absolute(PathBuf::from(base), key)?.join("ArtCraft").join("DeckCraft"));
+                    roots.push(absolute(PathBuf::from(base), key)?.join("Gradespace").join("Gradespace Slides"));
                 }
             }
             roots
@@ -117,25 +121,31 @@ fn forbidden_roots(platform: Platform, env: &impl Fn(&str) -> Option<OsString>, 
             let mut roots =
                 [("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share"), ("XDG_CACHE_HOME", ".cache"), ("XDG_STATE_HOME", ".local/state")]
                     .into_iter()
-                    .map(|(key, fallback)| xdg_base(env, key, fallback).map(|p| p.join("deckcraft")))
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .map(|(key, fallback)| xdg_base(env, key, fallback))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    // Gradespace Slides: our folders and those of the program it is based on.
+                    .flat_map(|p| [p.join(crate::app_dirs::UPSTREAM_FOLDER_LINUX), p.join(crate::app_dirs::PRODUCT_FOLDER_LINUX)])
+                    .collect::<Vec<_>>();
             roots.extend(["/usr/bin/deckcraft", "/usr/local/bin/deckcraft", "/opt/deckcraft"].map(PathBuf::from));
             // The stable Flatpak keeps its data in its own per-app folder.
-            roots.push(required_base(env, "HOME")?.join(".var/app/ai.storyteller.deckcraft"));
+            roots.push(required_base(env, "HOME")?.join(".var/app/com.gradespace.slides"));
             roots
         }
         Platform::Mac => {
             let home = required_base(env, "HOME")?;
             let library = home.join("Library");
             vec![
-                library.join("Application Support/DeckCraft"),
-                library.join("Caches/DeckCraft"),
-                library.join("Caches/ai.storyteller.deckcraft"),
-                library.join("Preferences/DeckCraft"),
-                library.join("Preferences/ai.storyteller.deckcraft.plist"),
-                library.join("Saved Application State/ai.storyteller.deckcraft.savedState"),
-                home.join("Applications/DeckCraft.app"),
-                PathBuf::from("/Applications/DeckCraft.app"),
+                library.join("Application Support/Gradespace Slides"),
+                library.join("Caches/Gradespace Slides"),
+                library.join("Caches/com.gradespace.slides"),
+                library.join("Preferences/Gradespace Slides"),
+                library.join("Preferences/com.gradespace.slides.plist"),
+                library.join("Saved Application State/com.gradespace.slides.savedState"),
+                home.join("Applications/Gradespace Slides.app"),
+                PathBuf::from("/Applications/Gradespace Slides.app"),
+                // Gradespace Slides: the program it is based on keeps its data here.
+                library.join("Application Support").join(crate::app_dirs::UPSTREAM_FOLDER),
             ]
         }
     };
@@ -258,12 +268,12 @@ fn validate_for(
         // Flatpak (packaging/linux/flatpak-bundle.sh) is the one allowed instance, matched by its
         // exact id; the stable id and any other app are refused.
         if platform == Platform::Windows || id != NIGHTLY_FLATPAK_ID {
-            return Err("nightly-v1 accepts only the DeckCraft Nightly Flatpak instance; launch through the native Launcher".into());
+            return Err("nightly-v1 accepts only the Gradespace Slides Nightly Flatpak instance; launch through the native Launcher".into());
         }
     }
     let chosen = canonical_future(root)?;
     if is_portable_layout(root, platform) || is_portable_layout(&chosen, platform) {
-        return Err("the nightly root must not use a portable DeckCraft copy or its DeckCraftData settings folder".into());
+        return Err("the nightly root must not use a portable Gradespace Slides copy or its DeckCraftData settings folder".into());
     }
     let exe = absolute(exe.ok_or("cannot establish the installation boundary")?.to_path_buf(), "the executable")?;
     let forbidden = forbidden_roots(platform, &env, &exe)?;
@@ -522,16 +532,16 @@ mod tests {
     #[test]
     fn mac_fences_only_app_library_subtrees_and_the_entire_bundle() {
         let mut fixture = Fixture::new();
-        fixture.exe = fixture.root.join("install/DeckCraft Nightly.app/Contents/MacOS/DeckCraft");
+        fixture.exe = fixture.root.join("install/Gradespace Slides Nightly.app/Contents/MacOS/Gradespace Slides");
         std::fs::create_dir_all(fixture.exe.parent().unwrap()).unwrap();
         std::fs::write(&fixture.exe, b"fixture executable, never run").unwrap();
         let library = fixture.home().join("Library");
         for suffix in [
-            "Application Support/DeckCraft",
-            "Caches/DeckCraft",
-            "Caches/ai.storyteller.deckcraft",
-            "Preferences/DeckCraft",
-            "Saved Application State/ai.storyteller.deckcraft.savedState",
+            "Application Support/Gradespace Slides",
+            "Caches/Gradespace Slides",
+            "Caches/com.gradespace.slides",
+            "Preferences/Gradespace Slides",
+            "Saved Application State/com.gradespace.slides.savedState",
         ] {
             let stable = library.join(suffix);
             assert!(fixture.check(Platform::Mac, &stable.join("nightly")).unwrap_err().contains("overlap"));
@@ -548,7 +558,7 @@ mod tests {
     fn windows_roaming_local_and_install_fences_remain_active() {
         let fixture = Fixture::new();
         for key in ["APPDATA", "LOCALAPPDATA"] {
-            let stable = PathBuf::from(fixture.get(key).unwrap()).join("DeckCraft");
+            let stable = PathBuf::from(fixture.get(key).unwrap()).join("Gradespace Slides");
             assert!(fixture.check(Platform::Windows, &stable.join("nightly")).unwrap_err().contains("overlap"));
             assert!(!stable.exists());
         }
@@ -560,17 +570,17 @@ mod tests {
     fn windows_default_msi_install_folders_are_fenced() {
         let mut fixture = Fixture::new();
         let local = PathBuf::from(fixture.get("LOCALAPPDATA").unwrap());
-        let per_user = local.join("Programs").join("ArtCraft").join("DeckCraft");
+        let per_user = local.join("Programs").join("Gradespace").join("Gradespace Slides");
         assert!(fixture.check(Platform::Windows, &per_user.join("nightly")).unwrap_err().contains("overlap"));
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             let base = fixture.root.join(format!("machine {key}"));
             fixture.env.insert(key.into(), base.clone().into_os_string());
-            let machine = base.join("ArtCraft").join("DeckCraft");
+            let machine = base.join("Gradespace").join("Gradespace Slides");
             assert!(fixture.check(Platform::Windows, &machine.join("nightly")).unwrap_err().contains("overlap"));
             assert!(!machine.exists());
         }
-        let sibling = local.join("Programs").join("ArtCraft").join("ArtCraftLauncher").join("nightly").join("deckcraft");
-        assert!(fixture.check(Platform::Windows, &sibling).is_ok(), "the Launcher's own Programs sibling is not DeckCraft's install");
+        let sibling = local.join("Programs").join("Gradespace").join("ArtCraftLauncher").join("nightly").join("deckcraft");
+        assert!(fixture.check(Platform::Windows, &sibling).is_ok(), "the Launcher's own Programs sibling is not Gradespace Slides' install");
     }
 
     #[test]
@@ -608,7 +618,7 @@ mod tests {
     #[test]
     fn linux_fences_the_stable_flatpak_data_folder() {
         let fixture = Fixture::new();
-        let flatpak = fixture.home().join(".var/app/ai.storyteller.deckcraft");
+        let flatpak = fixture.home().join(".var/app/com.gradespace.slides");
         for candidate in [flatpak.clone(), flatpak.join("data/nightly")] {
             assert!(fixture.check(Platform::Linux, &candidate).unwrap_err().contains("overlap"));
         }
@@ -657,7 +667,7 @@ mod tests {
         assert!(fixture.check(Platform::Linux, &candidate).unwrap_err().contains("absolute"));
         fixture.env.remove("XDG_CACHE_HOME");
         // The stable Flatpak instance, or any other app's, is not a Nightly launch.
-        fixture.env.insert("FLATPAK_ID".into(), "ai.storyteller.deckcraft".into());
+        fixture.env.insert("FLATPAK_ID".into(), "com.gradespace.slides".into());
         assert!(fixture.check(Platform::Linux, &candidate).unwrap_err().contains("Flatpak"));
         fixture.env.insert("FLATPAK_ID".into(), "org.example.other".into());
         assert!(fixture.check(Platform::Linux, &candidate).unwrap_err().contains("Flatpak"));

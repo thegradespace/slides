@@ -2,7 +2,7 @@
 //! Wayland compositors' window rules can match them.
 
 /// Matches the `.desktop` file and hicolor icon name, so Wayland docks pick up the icon.
-pub const APP_ID: &str = "ai.storyteller.deckcraft";
+pub const APP_ID: &str = "com.gradespace.slides";
 
 /// Immutable startup identity. The desktop selects it before any UI service is created.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +41,8 @@ pub fn app_id() -> &'static str {
 
 pub const fn name_for(identity: LaunchIdentity) -> &'static str {
     match identity {
-        LaunchIdentity::Stable => "DeckCraft",
-        LaunchIdentity::NightlyV1 => "DeckCraft Nightly",
+        LaunchIdentity::Stable => "Gradespace Slides",
+        LaunchIdentity::NightlyV1 => "Gradespace Slides Nightly",
     }
 }
 
@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(id_for(LaunchIdentity::Stable), APP_ID);
         assert_ne!(id_for(LaunchIdentity::NightlyV1), APP_ID);
         assert_eq!(id_for(LaunchIdentity::NightlyV1), "ai.storyteller.deckcraft.nightly-v1");
-        assert_eq!(name_for(LaunchIdentity::NightlyV1), "DeckCraft Nightly");
+        assert_eq!(name_for(LaunchIdentity::NightlyV1), "Gradespace Slides Nightly");
         assert!(stable_services_for(LaunchIdentity::Stable));
         assert!(!stable_services_for(LaunchIdentity::NightlyV1));
     }

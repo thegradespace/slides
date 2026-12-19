@@ -6,16 +6,24 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-/// DeckCraft as craft-update knows it, with its 128 px icon and accent colour: the update
-/// prompt shows both, and an AppImage's menu entry gets the icon.
+/// Gradespace Slides as craft-update knows it, with its 128 px icon and accent colour: the update
+/// prompt shows both, and an AppImage's menu entry gets the icon. Our name, maker, repository and
+/// package id, so nothing the updater writes or shows names upstream's (it never contacts any
+/// server: see `dialogs::updates_ui::gradespace_check`).
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
-    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.deckcraft.png")),
-    accent: Some([0xf0, 0x7a, 0x1e]),
+    name: brand::PRODUCT,
+    tagline: "Presentations and slide shows",
+    repo: "thegradespace/slides",
+    developer: brand::COMPANY,
+    bundle_id_override: Some("com.gradespace.slides"),
+    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.gradespace.slides.png")),
+    accent: Some(brand::ACCENT),
     ..craft_update::suite::DECKCRAFT
 };
 
 pub mod backstage;
+pub mod brand;
 pub mod canvas;
 pub mod capture;
 pub mod control;
@@ -140,7 +148,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         Some("Cmd+P"),
         "{layout?, perPage?, slides?, includeHidden?, frame?, paper?: letter|a4|legal|a3, orientation?: portrait|landscape}",
     ),
-    ("app.about", "About DeckCraft", None, "{}"),
+    ("app.about", "About Gradespace Slides", None, "{}"),
     ("app.checkUpdates", "Check for Updates…", None, "{}"),
     ("app.palette", "Command Palette", Some("Cmd+Shift+P"), "{}"),
     ("app.preferences", "Preferences…", Some("Cmd+,"), "{}"),

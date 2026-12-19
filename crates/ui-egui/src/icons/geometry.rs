@@ -575,10 +575,6 @@ impl Pen<'_> {
         self.shape(&star_pts(c, ro, ro * 0.47, 5, 0.0), fill, stroke);
     }
 
-    pub(super) fn sparkle(&self, c: P2, r: f32, fill: C) {
-        self.shape(&star_pts(c, r, r * 0.3, 4, 0.0), fill, N);
-    }
-
     pub(super) fn gear(&self, c: P2, ro: f32, ri: f32, teeth: usize, fill: C, stroke: C) {
         let step = 360.0 / teeth as f32;
         let mut pts = Vec::with_capacity(teeth * 4);
