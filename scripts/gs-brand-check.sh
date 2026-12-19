@@ -76,7 +76,8 @@ if grep -q '"CompanyName", "Gradespace Ltd"' apps/deckcraft/build.rs && ! grep -
 if python3 scripts/gs-packaging.py --check >/dev/null 2>&1; then ok "Windows and Linux packaging carry our names, links, upgrade code and app id"; else bad "Windows or Linux packaging still has upstream names (run scripts/gs-packaging.py)"; fi
 
 # 10. No sparkle or magic-wand icons (Gradespace's rule).
-if git grep -nE '"(sparkles|sparkle|wand_sparkles|wand-sparkles|wand)"|Icon::(Sparkles?|Wand)|✨|✦|✧' -- '*.rs' | grep -q .; then
+#     Icons live in the interface crate and the apps; the engine's tests use "sparkle" as a bad value.
+if git grep -nE '"(sparkles|sparkle|wand_sparkles|wand-sparkles|wand)"|Icon::(Sparkles?|Wand)|fn sparkle|✨|✦|✧' -- 'crates/ui-egui/*.rs' 'apps/*.rs' | grep -q .; then
   bad "a sparkle or magic-wand icon is used"; else ok "no sparkle or magic-wand icons"; fi
 
 # 11. The theme file parses as JSON (the test below checks it is a valid theme).

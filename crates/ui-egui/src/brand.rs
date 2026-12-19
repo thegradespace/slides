@@ -109,7 +109,7 @@ mod tests {
             assert!(!names_upstream(title), "{id}: {title}");
         }
         assert_eq!(crate::dialogs::title("about"), "About Gradespace Slides");
-        assert!(!COMMUNITY_CHAT);
+        const { assert!(!COMMUNITY_CHAT) };
         for url in [SOURCE_URL, ISSUES_URL, deckcraft_engine::links::APP_PAGE, deckcraft_engine::links::DISCORD, deckcraft_engine::links::WEBSITE] {
             assert!(url.starts_with("https://github.com/thegradespace"), "{url}");
         }

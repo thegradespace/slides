@@ -114,9 +114,10 @@ impl Tokens {
             caret: Color32::BLACK,
             text_selection: Color32::from_rgba_unmultiplied(0x9D, 0x97, 0xFF, 80),
             field_bg: rgb(0x0f1120),
-            control: rgb(0x0f1120),
-            control_hover: rgb(0x22263c),
-            control_pressed: rgb(0x2a2e48),
+            // Lighter than the chrome and the card, so slider rails and empty checkboxes show.
+            control: rgb(0x2b2f47),
+            control_hover: rgb(0x363b58),
+            control_pressed: rgb(0x414769),
             shadow: Color32::from_black_alpha(90),
         }
     }
