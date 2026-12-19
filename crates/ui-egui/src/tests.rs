@@ -707,9 +707,13 @@ fn preferences_cancel_restores_the_settings_done_keeps_them() {
     let change = |harness: &mut egui_kittest::Harness<'static, SlideApp>| {
         harness.state_mut().run("app.preferences", json!({})).unwrap();
         harness.run_steps(2);
-        // Dark appearance is on the General page, the other two on Editing.
-        for label in ["Dark appearance", "Editing", "Show smart guides", "Snap objects to grid"] {
-            let role = if label == "Editing" { egui::accesskit::Role::Button } else { egui::accesskit::Role::Switch };
+        // The interface theme is on the General page, the other two on Editing.
+        for label in ["Dark", "Editing", "Show smart guides", "Snap objects to grid"] {
+            let role = match label {
+                "Dark" => egui::accesskit::Role::RadioButton,
+                "Editing" => egui::accesskit::Role::Button,
+                _ => egui::accesskit::Role::Switch,
+            };
             harness.query_all_by_role_and_label(role, label).next().unwrap_or_else(|| panic!("no {label} switch")).click_accesskit();
             harness.run_steps(2);
         }
@@ -2586,4 +2590,67 @@ fn comments_pane_keeps_its_width_and_resizes() {
     assert!(narrow < width - 40.0, "dragging right narrows the pane: {width} -> {narrow}");
     let wide = drag(&mut h, -150.0);
     assert!(wide > narrow + 140.0, "dragging left widens the pane: {narrow} -> {wide}");
+}
+
+/// The interface theme starts on "Use system setting" and follows the system's appearance as it
+/// changes; `view.dark` still toggles a fixed Light or Dark, and `{"value": "system"}` goes back
+/// to following the system. Options shows the three choices as pills.
+#[test]
+fn the_interface_theme_follows_the_system_and_view_dark_still_toggles() {
+    use crate::theme::{Brightness, ThemeChoice};
+    use egui_kittest::kittest::NodeT;
+    let mut harness =
+        egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
+            |ui, app: &mut SlideApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            SlideApp::new(Session::with_new(), Services::default()),
+        );
+    let system = |h: &mut egui_kittest::Harness<'static, SlideApp>, theme: egui::Theme| {
+        h.input_mut().system_theme = Some(theme);
+        h.run_steps(2);
+    };
+    assert_eq!(harness.state().ui.theme, ThemeChoice::System);
+    system(&mut harness, egui::Theme::Dark);
+    assert_eq!(harness.state().ui.brightness, Brightness::Dark, "dark when the system is dark");
+    assert_eq!(harness.ctx.options(|o| o.theme_preference), egui::ThemePreference::System, "the window is left to the system");
+    system(&mut harness, egui::Theme::Light);
+    assert_eq!(harness.state().ui.brightness, Brightness::Light, "light again when the system changes");
+
+    // view.dark with no params toggles between fixed Light and Dark, as before.
+    harness.state_mut().run("view.dark", json!({})).unwrap();
+    harness.run_steps(2);
+    assert_eq!((harness.state().ui.theme, harness.state().ui.brightness), (ThemeChoice::Dark, Brightness::Dark));
+    assert_eq!(harness.ctx.options(|o| o.theme_preference), egui::ThemePreference::Dark);
+    harness.state_mut().run("view.dark", json!({})).unwrap();
+    harness.run_steps(2);
+    assert_eq!((harness.state().ui.theme, harness.state().ui.brightness), (ThemeChoice::Light, Brightness::Light));
+    system(&mut harness, egui::Theme::Dark);
+    assert_eq!(harness.state().ui.brightness, Brightness::Light, "a fixed Light ignores the system");
+    harness.state_mut().run("view.dark", json!({"on": true})).unwrap();
+    assert_eq!(harness.state().ui.theme, ThemeChoice::Dark);
+
+    // Back to the system, which is dark now.
+    harness.state_mut().run("view.dark", json!({"value": "light"})).unwrap();
+    harness.state_mut().run("view.dark", json!({"value": "system"})).unwrap();
+    assert_eq!((harness.state().ui.theme, harness.state().ui.brightness), (ThemeChoice::System, Brightness::Dark));
+    assert!(harness.state_mut().run("view.dark", json!({"value": "sepia"})).is_err());
+    assert_eq!(harness.state().ui.theme, ThemeChoice::System, "a bad value changes nothing");
+
+    // Options: the three choices as pills, the current one selected; picking one applies it.
+    harness.state_mut().run("app.preferences", json!({})).unwrap();
+    harness.run_steps(2);
+    let selected = |h: &egui_kittest::Harness<'static, SlideApp>, label: &str| {
+        h.query_all_by_role_and_label(egui::accesskit::Role::RadioButton, label)
+            .next()
+            .unwrap_or_else(|| panic!("no {label} pill"))
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(selected(&harness, "Use system setting"), Some(egui::accesskit::Toggled::True));
+    assert_eq!(selected(&harness, "Light"), Some(egui::accesskit::Toggled::False));
+    harness.query_all_by_role_and_label(egui::accesskit::Role::RadioButton, "Light").next().unwrap().click_accesskit();
+    harness.run_steps(2);
+    assert_eq!((harness.state().ui.theme, harness.state().ui.brightness), (ThemeChoice::Light, Brightness::Light));
 }

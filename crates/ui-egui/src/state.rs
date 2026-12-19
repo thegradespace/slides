@@ -50,6 +50,10 @@ pub enum ViewMode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UiState {
+    /// The interface theme chosen: the system's appearance (the default), light or dark.
+    pub theme: theme::ThemeChoice,
+    /// What `theme` comes to now: set from it every frame (`SlideApp::ui_setup`) and by `view.dark`.
+    /// Still written to `ui.json`; a file from before `theme` existed is read by it (`settings::load`).
     pub brightness: theme::Brightness,
     pub tab: String,
     pub ribbon_collapsed: bool,
@@ -99,6 +103,7 @@ pub struct UiState {
 impl Default for UiState {
     fn default() -> Self {
         UiState {
+            theme: theme::ThemeChoice::System,
             brightness: theme::Brightness::Light,
             tab: "Home".into(),
             ribbon_collapsed: false,

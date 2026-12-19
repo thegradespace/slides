@@ -39,6 +39,9 @@ use deckcraft_ui_egui::{Services, SlideApp};
 
 struct App(
     SlideApp,
+    /// The interface theme last saved: a new choice is saved at once, not only at quit, so it
+    /// survives a crash or a forced quit.
+    deckcraft_ui_egui::theme::ThemeChoice,
     /// Files opened from Finder and quit requests (see `apple_events`).
     #[cfg(target_os = "macos")]
     fmv_macos_events::Inbox,
@@ -47,7 +50,7 @@ struct App(
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
-        apple_events::poll(&self.1, &mut self.0, ctx);
+        apple_events::poll(&self.2, &mut self.0, ctx);
         self.0.logic(ctx);
         self.0.close_path(ctx);
     }
@@ -60,6 +63,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         deckcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
         self.0.ui(ui);
+        if self.0.ui.theme != self.1 {
+            self.1 = self.0.ui.theme;
+            save_prefs(&self.0);
+        }
     }
     fn on_exit(&mut self) {
         // The one exit path macOS has: run the hook exactly once (the Nightly session record).
@@ -452,8 +459,10 @@ fn main() -> eframe::Result {
             if show {
                 app.start_show(0, false);
             }
+            let theme = app.ui.theme;
             Ok(Box::new(App(
                 app,
+                theme,
                 #[cfg(target_os = "macos")]
                 apple_events.connect(&cc.egui_ctx),
             )))
@@ -475,6 +484,7 @@ mod tests {
         if std::env::var_os("DECKCRAFT_TEST_ON_EXIT").is_some() {
             let mut app = App(
                 SlideApp::new(Session::new(), Services::default()),
+                Default::default(),
                 #[cfg(target_os = "macos")]
                 fmv_macos_events::Inbox::default(),
             );
@@ -559,7 +569,7 @@ mod tests {
             let runs = std::rc::Rc::new(std::cell::Cell::new(0));
             let counted = runs.clone();
             let services = Services { at_exit: Some(Box::new(move || counted.set(counted.get() + 1))), ..Default::default() };
-            let mut app = App(SlideApp::new(Session::new(), services));
+            let mut app = App(SlideApp::new(Session::new(), services), Default::default());
             eframe::App::on_exit(&mut app);
             assert_eq!(runs.get(), 1);
             eframe::App::on_exit(&mut app);

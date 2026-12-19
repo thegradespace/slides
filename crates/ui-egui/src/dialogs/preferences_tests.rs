@@ -119,7 +119,7 @@ fn options_cancel_puts_the_appearance_and_scale_back() {
     let (dark_before, scale_before) = (dark(h.state()), h.state().ui.ui_scale);
     open_options(&mut h);
 
-    h.query_by_label("Dark appearance").expect("the switch is there").click();
+    h.query_all_by_role_and_label(egui::accesskit::Role::RadioButton, "Dark").next().expect("the Dark pill is there").click();
     h.run_steps(2);
     assert!(dark(h.state()), "the appearance applies as it is toggled");
 
@@ -161,8 +161,7 @@ fn options_shows_its_settings_as_switches_and_pills_on_pages() {
     use egui::accesskit::Role;
     let mut h = harness();
     open_options(&mut h);
-    assert!(h.query_all_by_role_and_label(Role::Switch, "Dark appearance").next().is_some(), "dark appearance is a switch");
-    for unit in ["Inches", "Centimeters"] {
+    for unit in ["Inches", "Centimeters", "Use system setting", "Light", "Dark"] {
         assert!(h.query_all_by_role_and_label(Role::RadioButton, unit).next().is_some(), "{unit} is a pill");
     }
     assert!(h.query_by_label("Show smart guides").is_none(), "the editing settings wait on their own page");
@@ -173,7 +172,7 @@ fn options_shows_its_settings_as_switches_and_pills_on_pages() {
         assert!(h.query_all_by_role_and_label(Role::Switch, label).next().is_some(), "{label} is a switch");
     }
     assert!(h.query_by_label("AutoCorrect Options…").is_some(), "AutoCorrect Options is on the Editing page");
-    assert!(h.query_by_label("Dark appearance").is_none(), "one page shows at a time");
+    assert!(h.query_by_label("Use system setting").is_none(), "one page shows at a time");
 }
 
 /// Search finds a setting on whichever page holds it and hides the rows that do not match.
@@ -189,7 +188,7 @@ fn options_search_finds_a_setting_on_its_page() {
     assert!(h.query_by_label("Replace straight quotes with smart quotes").is_some(), "the match shows from the Editing page");
     assert!(h.query_by_label("Show smart guides").is_none(), "rows that do not match hide");
     assert!(h.query_by_label("AutoCorrect as you type").is_none(), "rows that do not match hide");
-    assert!(h.query_by_label("Dark appearance").is_none(), "pages with no match drop out");
+    assert!(h.query_by_label("Use system setting").is_none(), "pages with no match drop out");
     assert!(h.query_by_label("Reset this page").is_none(), "no reset of rows the search hides");
     assert!(h.query_all_by_role_and_label(egui::accesskit::Role::Button, "General").next().is_none(), "General is not listed");
 

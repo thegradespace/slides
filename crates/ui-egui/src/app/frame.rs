@@ -17,6 +17,18 @@ impl SlideApp {
             ctx.request_discard("install interface fonts before layout");
             return false;
         }
+        // Follow the system's light or dark appearance while the interface theme is "Use system
+        // setting"; egui reports it from the window, and again whenever it changes.
+        self.system_theme = ctx.system_theme();
+        let preference = self.ui.theme.preference();
+        if ctx.options(|o| o.theme_preference) != preference {
+            ctx.set_theme(preference);
+        }
+        let brightness = self.ui.theme.resolve(self.system_theme);
+        if brightness != self.ui.brightness {
+            self.ui.brightness = brightness;
+            self.restyle = true;
+        }
         if self.restyle {
             theme::apply(ctx, &theme::Tokens::for_brightness(self.ui.brightness));
             self.restyle = false;

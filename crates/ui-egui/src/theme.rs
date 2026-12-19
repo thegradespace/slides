@@ -11,6 +11,67 @@ pub enum Brightness {
     Dark,
 }
 
+/// The interface theme the user chose (File › Options › General, File › Info): follow the
+/// system's light or dark appearance, or always one of them. Saved in `ui.json` as `theme`;
+/// [`crate::UiState::brightness`] is what it comes to on this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeChoice {
+    /// Use system setting: light or dark as the system is, changing when it changes.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    /// The three choices with the words Options and File › Info show for them.
+    pub const ALL: [(ThemeChoice, &'static str); 3] =
+        [(ThemeChoice::System, "Use system setting"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")];
+
+    /// The name the `view.dark` command takes in its `value` parameter.
+    pub fn name(self) -> &'static str {
+        match self {
+            ThemeChoice::System => "system",
+            ThemeChoice::Light => "light",
+            ThemeChoice::Dark => "dark",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<ThemeChoice> {
+        ThemeChoice::ALL.iter().map(|(c, _)| *c).find(|c| c.name().eq_ignore_ascii_case(name))
+    }
+
+    /// The words shown for this choice.
+    pub fn label(self) -> &'static str {
+        ThemeChoice::ALL.iter().find(|(c, _)| *c == self).map_or("", |(_, l)| l)
+    }
+
+    /// The brightness this choice comes to, given the system's appearance (`None` when the
+    /// system reports none, as on most Linux desktops and in tests: then light).
+    pub fn resolve(self, system: Option<egui::Theme>) -> Brightness {
+        match self {
+            ThemeChoice::Light => Brightness::Light,
+            ThemeChoice::Dark => Brightness::Dark,
+            ThemeChoice::System => match system {
+                Some(egui::Theme::Dark) => Brightness::Dark,
+                _ => Brightness::Light,
+            },
+        }
+    }
+
+    /// egui's theme preference for this choice. Following the system leaves the window's own
+    /// appearance to the system, so the system keeps reporting its changes; a fixed choice sets the
+    /// window (and its title bar) to match.
+    pub fn preference(self) -> egui::ThemePreference {
+        match self {
+            ThemeChoice::System => egui::ThemePreference::System,
+            ThemeChoice::Light => egui::ThemePreference::Light,
+            ThemeChoice::Dark => egui::ThemePreference::Dark,
+        }
+    }
+}
+
 /// Every colour the chrome uses.
 #[derive(Clone, Copy, Debug)]
 pub struct Tokens {
@@ -167,7 +228,11 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.widgets.open.weak_bg_fill = t.pressed;
     v.window_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: t.shadow };
     v.popup_shadow = egui::epaint::Shadow { offset: [0, 3], blur: 12, spread: 0, color: t.shadow };
-    ctx.set_visuals(v);
+    // Both of egui's theme styles get the app's visuals: whichever egui is showing (it follows the
+    // system while the choice is "Use system setting"), it draws with the tokens for `t`.
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        ctx.style_mut_of(theme, |s| s.visuals = v.clone());
+    }
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
         s.spacing.button_padding = egui::vec2(6.0, 3.0);

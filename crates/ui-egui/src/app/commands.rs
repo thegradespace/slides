@@ -155,8 +155,12 @@ impl SlideApp {
             }
             "view.collapseRibbon" => self.ui.ribbon_collapsed = !self.ui.ribbon_collapsed,
             "view.dark" => {
-                let on = self.flag(p, self.ui.brightness == theme::Brightness::Dark);
-                self.ui.brightness = if on { theme::Brightness::Dark } else { theme::Brightness::Light };
+                self.ui.theme = match p.get("value") {
+                    Some(v) => v.as_str().and_then(theme::ThemeChoice::from_name).ok_or("`value` must be \"system\", \"light\" or \"dark\"")?,
+                    None if self.flag(p, self.ui.brightness == theme::Brightness::Dark) => theme::ThemeChoice::Dark,
+                    None => theme::ThemeChoice::Light,
+                };
+                self.ui.brightness = self.ui.theme.resolve(self.system_theme);
                 self.restyle = true;
             }
             "view.grayscale" => self.ui.grayscale = self.flag(p, self.ui.grayscale),

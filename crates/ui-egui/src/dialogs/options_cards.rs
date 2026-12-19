@@ -23,7 +23,7 @@ use crate::theme::{self, Tokens};
 /// What a row changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Control {
-    Dark,
+    Theme,
     InterfaceSize,
     Units,
     Author,
@@ -69,10 +69,10 @@ pub(super) const PAGES: &[Page] = &[
                 title: "Appearance",
                 rows: &[
                     Row {
-                        control: Control::Dark,
-                        label: "Dark appearance",
-                        help: Some("Dark menus, ribbon and panes. Slides keep their own colours."),
-                        keywords: "theme night mode",
+                        control: Control::Theme,
+                        label: "Interface theme",
+                        help: Some("Menus, ribbon and panes. Slides keep their own colours."),
+                        keywords: "dark light appearance system night mode",
                     },
                     Row {
                         control: Control::InterfaceSize,
@@ -311,7 +311,8 @@ fn card(ui: &mut Ui, t: &Tokens, body: impl FnOnce(&mut Ui)) {
 fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
     let t = Tokens::get(ui.ctx());
     let w = ui.available_width();
-    let text_w = w * 0.6;
+    // The interface theme's three pills are wider than the other controls: its text wraps sooner.
+    let text_w = w * if row.control == Control::Theme { 0.45 } else { 0.6 };
     let label = ui.painter().layout(row.label.to_owned(), theme::font(13.5), t.text, text_w);
     let help = row.help.map(|help| ui.painter().layout(help.to_owned(), theme::font(12.0), t.text_dim, text_w));
     let text_h = label.size().y + help.as_ref().map_or(0.0, |h| h.size().y + 3.0);
@@ -338,10 +339,11 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
     let control = Rect::from_min_max(pos2(rect.left() + text_w + 24.0, rect.top()), pos2(rect.right() - ROW_PAD.x, rect.bottom()));
     let mut c = ui.new_child(UiBuilder::new().max_rect(control).layout(Layout::right_to_left(Align::Center)));
     match row.control {
-        Control::Dark => {
-            let mut dark = app.ui.brightness == theme::Brightness::Dark;
-            if switch(&mut c, &t, &mut dark, row.label).changed() {
-                let _ = app.run("view.dark", json!({"on": dark}));
+        Control::Theme => {
+            // Right to left: the pills read Use system setting, Light, Dark.
+            let options: Vec<_> = theme::ThemeChoice::ALL.iter().rev().copied().collect();
+            if let Some(choice) = pills(&mut c, &t, &options, app.ui.theme) {
+                let _ = app.run("view.dark", json!({"value": choice.name()}));
             }
         }
         Control::SmartGuides => {
@@ -482,8 +484,8 @@ pub(super) fn reset_page(app: &mut SlideApp, page: &str) {
     let fresh = deckcraft_engine::Prefs::default();
     match page {
         "general" => {
-            if app.ui.brightness == theme::Brightness::Dark {
-                let _ = app.run("view.dark", json!({"on": false}));
+            if app.ui.theme != theme::ThemeChoice::default() {
+                let _ = app.run("view.dark", json!({"value": theme::ThemeChoice::default().name()}));
             }
             app.ui.ui_scale = 1.0;
             app.session.prefs.units = fresh.units;

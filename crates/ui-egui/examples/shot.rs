@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = Session::new();
     deckcraft_engine::sample::open_sample(&mut session)?;
     let mut app = SlideApp::new(session, Services::default());
-    app.ui.brightness = if dark { deckcraft_ui_egui::theme::Brightness::Dark } else { deckcraft_ui_egui::theme::Brightness::Light };
+    app.ui.theme = if dark { deckcraft_ui_egui::theme::ThemeChoice::Dark } else { deckcraft_ui_egui::theme::ThemeChoice::Light };
     if let Ok(recent) = std::env::var("SHOT_RECENT") {
         app.ui.recent = recent.lines().filter(|line| !line.trim().is_empty()).map(str::to_owned).collect();
     }

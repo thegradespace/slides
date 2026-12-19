@@ -236,14 +236,14 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_width(340.0);
             heading(ui, "Appearance");
-            let dark = app.ui.brightness == theme::Brightness::Dark;
+            let current = app.ui.theme;
             egui::ComboBox::from_id_salt("backstage_appearance")
                 .width(260.0)
-                .selected_text(if dark { "Dark" } else { "Light" })
+                .selected_text(current.label())
                 .show_ui(ui, |ui| {
-                    for (on, label) in [(false, "Light"), (true, "Dark")] {
-                        if ui.selectable_label(dark == on, label).clicked() {
-                            let _ = app.run("view.dark", json!({"on": on}));
+                    for (choice, label) in theme::ThemeChoice::ALL {
+                        if ui.selectable_label(current == choice, label).clicked() {
+                            let _ = app.run("view.dark", json!({"value": choice.name()}));
                         }
                     }
                 })

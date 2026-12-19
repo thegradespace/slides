@@ -35,7 +35,26 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// The saved UI state and preferences in `dir` (each `None` when missing or unusable).
 pub fn load(dir: &Path) -> (Option<UiState>, Option<Prefs>) {
-    (read::<UiState>(&dir.join(UI_FILE)).map(UiState::sanitized), read::<Prefs>(&dir.join(PREFS_FILE)).map(Prefs::sanitized))
+    (read_ui(&dir.join(UI_FILE)), read::<Prefs>(&dir.join(PREFS_FILE)).map(Prefs::sanitized))
+}
+
+/// `ui.json`. One written before the interface theme had three choices has only `brightness`,
+/// the light or dark the user picked: a dark one stays dark rather than following the system.
+fn read_ui(path: &Path) -> Option<UiState> {
+    let mut json = read::<serde_json::Value>(path)?;
+    if let Some(o) = json.as_object_mut()
+        && !o.contains_key("theme")
+        && o.get("brightness").and_then(serde_json::Value::as_str) == Some("dark")
+    {
+        o.insert("theme".into(), "dark".into());
+    }
+    match serde_json::from_value::<UiState>(json) {
+        Ok(ui) => Some(ui.sanitized()),
+        Err(e) => {
+            log::warn!("{}: {e}; using the defaults", path.display());
+            None
+        }
+    }
 }
 
 /// Write `bytes` to `path` through a temporary file beside it.
@@ -139,6 +158,33 @@ mod tests {
         // A settings folder that is a file: nothing saved, no panic.
         std::fs::write(d.join("blocked"), "file").unwrap();
         save(&d.join("blocked"), &ui, &prefs);
+    }
+
+    #[test]
+    fn the_interface_theme_follows_the_system_until_chosen_and_is_saved() {
+        use crate::theme::{Brightness, ThemeChoice};
+        assert_eq!(UiState::default().theme, ThemeChoice::System, "a first start follows the system");
+        let d = dir("theme");
+        for choice in [ThemeChoice::Dark, ThemeChoice::Light, ThemeChoice::System] {
+            save(&d, &UiState { theme: choice, ..Default::default() }, &Prefs::default());
+            assert_eq!(load(&d).0.unwrap().theme, choice);
+        }
+        // A file with no theme: the system's; one from before the choice had three options keeps
+        // its dark appearance.
+        std::fs::write(d.join(UI_FILE), r#"{"zoom": 1.0}"#).unwrap();
+        assert_eq!(load(&d).0.unwrap().theme, ThemeChoice::System);
+        std::fs::write(d.join(UI_FILE), r#"{"brightness": "dark"}"#).unwrap();
+        assert_eq!(load(&d).0.unwrap().theme, ThemeChoice::Dark);
+        std::fs::write(d.join(UI_FILE), r#"{"brightness": "light"}"#).unwrap();
+        assert_eq!(load(&d).0.unwrap().theme, ThemeChoice::System);
+        std::fs::write(d.join(UI_FILE), r#"{"brightness": "dark", "theme": "system"}"#).unwrap();
+        assert_eq!(load(&d).0.unwrap().theme, ThemeChoice::System);
+        // What each choice comes to.
+        assert_eq!(ThemeChoice::System.resolve(Some(egui::Theme::Dark)), Brightness::Dark);
+        assert_eq!(ThemeChoice::System.resolve(Some(egui::Theme::Light)), Brightness::Light);
+        assert_eq!(ThemeChoice::System.resolve(None), Brightness::Light);
+        assert_eq!(ThemeChoice::Light.resolve(Some(egui::Theme::Dark)), Brightness::Light);
+        assert_eq!(ThemeChoice::Dark.resolve(Some(egui::Theme::Light)), Brightness::Dark);
     }
 
     /// The window opens with the worst `ui.json` values once they are sanitized; a zoom of

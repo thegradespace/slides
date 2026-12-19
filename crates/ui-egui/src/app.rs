@@ -95,6 +95,7 @@ impl SlideApp {
             capture: capture::Capture::default(),
             styled: false,
             restyle: true,
+            system_theme: None,
             fonts_ready: false,
             last_time: 0.0,
             last_recovery: 0.0,
