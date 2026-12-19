@@ -11,7 +11,8 @@
 //! ```
 //!
 //! The second argument is `light` (the default) or `dark`. A third opens a dialog by id (`about`,
-//! `preferences`), a File page (`file:home`, `file:open`…) or a ribbon tab (`tab:insert`). The
+//! `preferences`), a File page (`file:home`, `file:open`…) or a ribbon tab (`tab:insert`); `icons`
+//! draws every UI icon instead, at ribbon sizes, enabled and disabled. The
 //! recent list is the paths in `SHOT_RECENT`, one a line; set `HOME` too to see their short
 //! folder names as a user would.
 
@@ -34,7 +35,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(page) if page.starts_with("file:") => {
             app.run("app.backstage", serde_json::json!({ "page": &page[5..] }))?;
         }
-        Some(tab) if tab.starts_with("tab:") => app.ui.tab = tab[4..].to_owned(),
+        Some(tab) if tab.starts_with("tab:") => {
+            let name = &tab[4..];
+            app.ui.tab = name[..1].to_uppercase() + &name[1..];
+        }
+        Some("icons") => return icon_sheet(&out, dark),
         Some(id) => {
             app.run("app.dialog", serde_json::json!({ "id": id }))?;
         }
@@ -59,5 +64,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let image = harness.render()?;
     image.save(&out)?;
     eprintln!("shot: wrote {out} ({}×{})", image.width(), image.height());
+    Ok(())
+}
+
+/// Every UI icon in a grid, each at 30 and 17 points and disabled at 17, with its name: for
+/// checking the icon set at a glance.
+fn icon_sheet(out: &str, dark: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use deckcraft_ui_egui::icons::{self, Icon};
+    let t = if dark { deckcraft_ui_egui::theme::Tokens::dark() } else { deckcraft_ui_egui::theme::Tokens::light() };
+    let cols = 10usize;
+    let rows = Icon::ALL.len().div_ceil(cols);
+    let size = egui::vec2(cols as f32 * 140.0, rows as f32 * 64.0 + 8.0);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_context_setup(deckcraft_ui_egui::framework::install_headless)
+        .with_size(size)
+        .with_pixels_per_point(2.0)
+        .wgpu()
+        .build_ui(move |ui| {
+            ui.ctx().set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+            let p = ui.painter();
+            p.rect_filled(ui.max_rect(), 0.0, t.card);
+            for (i, icon) in Icon::ALL.iter().enumerate() {
+                let o = egui::pos2((i % cols) as f32 * 140.0 + 8.0, (i / cols) as f32 * 64.0 + 8.0);
+                icons::paint(p, egui::Rect::from_min_size(o, egui::vec2(30.0, 30.0)), *icon, t.text, false);
+                icons::paint(p, egui::Rect::from_min_size(o + egui::vec2(40.0, 6.0), egui::vec2(17.0, 17.0)), *icon, t.text, false);
+                icons::paint(p, egui::Rect::from_min_size(o + egui::vec2(66.0, 6.0), egui::vec2(17.0, 17.0)), *icon, t.text, true);
+                let mark = if icons::has_svg(*icon) { "" } else { " *" };
+                p.text(
+                    o + egui::vec2(0.0, 36.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("{}{mark}", icon.name()),
+                    egui::FontId::proportional(10.0),
+                    t.text_dim,
+                );
+            }
+        });
+    harness.run_steps(2);
+    harness.render()?.save(out)?;
+    eprintln!("shot: wrote {out}");
     Ok(())
 }

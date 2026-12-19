@@ -2000,6 +2000,7 @@ dependencies = [
 name = "deckcraft-ui-egui"
 version = "0.20.0"
 dependencies = [
+ "craft-behavior",
  "craft-host",
  "craft-keymap",
  "craft-theme",

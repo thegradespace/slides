@@ -1,11 +1,14 @@
-//! Ribbon and UI icons, drawn in code.
+//! Ribbon and UI icons.
 //!
-//! Every icon here is an original drawing made from egui painter primitives on a 24×24 design
-//! grid (contributor-original, `MIT OR Apache-2.0`). Nothing is traced from or modelled on any
-//! vendor's artwork (AGENTS.md §1).
-//!
-//! Style: line icons in the theme's ink colour with one or two fixed accent colours. When an icon
-//! is disabled everything is drawn in ink at ~35% alpha.
+//! Gradespace Slides draws its icons in one soft duotone style: SVG documents in
+//! `crates/ui-egui/icons/` (Phosphor Icons duotone, MIT, adapted, and Gradespace's own drawings on
+//! the same grid; `scripts/gs-ui-icons.py` builds them and `icons/MAPPING.md` lists each source),
+//! registered with the framework as an app icon set. The outline takes the ink colour and the soft
+//! fill the theme's accent; colour that carries meaning (delete marks, the record dot, effect
+//! colours) stays fixed. An icon with no SVG falls back to its drawing in code (`draw.rs`): the
+//! original upstream drawings made from egui painter primitives on a 24×24 grid
+//! (contributor-original, `MIT OR Apache-2.0`). When an icon is disabled every part is drawn in
+//! ink at ~35% alpha.
 
 use std::f32::consts::PI;
 
@@ -59,6 +62,7 @@ macro_rules! icons {
 
 mod draw;
 mod geometry;
+mod svg_table;
 
 use draw::draw;
 use geometry::Pen;
@@ -348,9 +352,90 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, icon: Icon, ink: egui::C
     if !size.is_finite() || size <= 0.5 {
         return;
     }
+    if let Some(id) = svg_id(icon) {
+        let dark = painter.ctx().global_style().visuals.dark_mode;
+        let ink = if disabled { ink.gamma_multiply(0.35) } else { ink };
+        // Disabled: every part in the faded ink, so nothing stays in colour.
+        let accent = if disabled { ink } else { crate::theme::Tokens::for_brightness(brightness(dark)).accent };
+        let square = egui::Rect::from_center_size(rect.center(), vec2(size, size));
+        let spec = craft_ui::primitives::IconSpec::svg(id).color(craft_ui::style::StyleColor(ink));
+        svg_tokens(dark, accent, |tokens| craft_ui::primitives::paint_icon(painter, tokens, craft_i18n_direction(), square, &spec));
+        return;
+    }
     let origin = rect.center() - vec2(size * 0.5, size * 0.5);
     let pen = Pen { p: painter, o: origin, k: size / 24.0, sw: stroke_width(size), ink, dis: disabled };
     draw(&pen, icon);
+}
+
+/// The registered app icon set: one SVG document per icon that has one.
+static SLIDES_ICONS: craft_ui::primitives::AppIcons = craft_ui::primitives::AppIcons::new("gradespace-slides", None, svg_table::SVG_ICONS);
+
+/// Registers the app icon set beside the framework's catalog (once; later calls do nothing).
+pub fn register() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| craft_ui::primitives::register_app_icons(&SLIDES_ICONS));
+}
+
+/// The registered name of `icon`'s SVG, `None` when it is drawn in code.
+fn svg_id(icon: Icon) -> Option<craft_behavior::IconId> {
+    let name = icon.name();
+    let at = svg_table::SVG_ICONS.binary_search_by(|(known, _)| known.strip_prefix("slides.").unwrap_or(known).cmp(name)).ok()?;
+    register();
+    Some(craft_behavior::IconId::new(svg_table::SVG_ICONS[at].0))
+}
+
+/// Whether `icon` is drawn from its SVG (else in code).
+pub fn has_svg(icon: Icon) -> bool {
+    svg_id(icon).is_some()
+}
+
+fn brightness(dark: bool) -> crate::theme::Brightness {
+    if dark { crate::theme::Brightness::Dark } else { crate::theme::Brightness::Light }
+}
+
+/// The reading direction icons are drawn for: no app icon is mirrored, so left to right.
+fn craft_i18n_direction() -> craft_ui::runtime::env::Direction {
+    craft_ui::runtime::env::Direction::Ltr
+}
+
+/// Runs `paint` with the framework tokens the SVG icons draw with: the Gradespace theme in the
+/// window's brightness, its accent set to `accent` (the theme's own, or the faded ink of a disabled
+/// icon). Resolved once per brightness and accent, not every frame.
+fn svg_tokens(dark: bool, accent: egui::Color32, paint: impl FnOnce(&craft_ui::style::UiTokens)) {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: RefCell<HashMap<(bool, [u8; 4]), craft_ui::style::UiTokens>> = RefCell::new(HashMap::new());
+    }
+    let key = (dark, accent.to_srgba_unmultiplied());
+    let tokens = CACHE.with(|cache| {
+        if let Some(tokens) = cache.borrow().get(&key) {
+            return Some(tokens.clone());
+        }
+        let theme = crate::brand::theme()?;
+        let mode = if dark { craft_theme::Mode::Dark } else { craft_theme::Mode::Light };
+        let appearance = craft_theme::Appearance {
+            mode,
+            contrast: craft_theme::Contrast::default(),
+            size: craft_theme::Size::default(),
+            text_size: craft_theme::TextSize::default(),
+            reduced_motion: false,
+        };
+        let base = craft_ui::style::UiTokens::of_theme(&theme, appearance, None, &craft_theme::AppSizes::default());
+        let mut inner = craft_theme::Tokens::clone(base.tokens());
+        inner.color.accent.solid = craft_theme::Rgba(key.1);
+        let tokens = craft_ui::style::UiTokens::new(std::sync::Arc::new(inner), appearance.contrast, appearance.size);
+        let mut cache = cache.borrow_mut();
+        // A few brightness and accent pairs at most; start over if something keeps making new ones.
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        cache.insert(key, tokens.clone());
+        Some(tokens)
+    });
+    if let Some(tokens) = tokens {
+        paint(&tokens);
+    }
 }
 
 #[cfg(test)]
@@ -370,6 +455,66 @@ mod tests {
             assert!(name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{name} is not kebab-case");
         }
         assert_eq!(Icon::from_name("no-such-icon"), None);
+    }
+
+    /// Every icon is in the soft duotone set: an SVG whose outline takes the ink and whose soft
+    /// fill is the accent part, so the theme tints it. The table is sorted (the lookup searches it)
+    /// and names no icon the enum lacks.
+    #[test]
+    fn every_icon_is_a_soft_duotone_svg() {
+        let names: Vec<&str> = svg_table::SVG_ICONS.iter().map(|(name, _)| name.strip_prefix("slides.").unwrap_or(name)).collect();
+        assert!(names.windows(2).all(|w| w[0] < w[1]), "the SVG table is sorted and has no duplicates");
+        for name in &names {
+            assert!(Icon::from_name(name).is_some(), "{name}.svg names no icon");
+        }
+        for &icon in Icon::ALL {
+            assert!(has_svg(icon), "{} has no SVG (rerun scripts/gs-ui-icons.py)", icon.name());
+        }
+        for (name, svg) in svg_table::SVG_ICONS {
+            let text = std::str::from_utf8(svg).unwrap_or_default();
+            assert!(text.contains("viewBox=\"0 0 256 256\""), "{name} is on the 256 grid");
+            assert!(text.contains("currentColor") || text.contains("class=\"fixed\""), "{name} draws in the ink or a fixed colour");
+        }
+    }
+
+    /// Gradespace's rule: no sparkle or magic icon of any kind, by name or by file.
+    #[test]
+    fn no_sparkle_or_magic_icon() {
+        for &icon in Icon::ALL {
+            let name = icon.name();
+            assert!(!["sparkl", "magic", "wan"].iter().any(|bad| name.contains(bad)), "{name}");
+        }
+        let mapping = include_str!("../icons/MAPPING.md");
+        for bad in ["`sparkle", "`magic-wand", "`star-four", "`shooting-star"] {
+            assert!(!mapping.contains(bad), "MAPPING.md uses {bad}");
+        }
+    }
+
+    /// An SVG icon paints its outline in the ink it is given and its soft fill in the accent, so
+    /// the two differ; disabled, both fade.
+    #[test]
+    fn an_svg_icon_paints_ink_and_accent() {
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let rect = egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(24.0, 24.0));
+            paint(ui.painter(), rect, Icon::Copy, Color32::BLACK, false);
+            paint(ui.painter(), rect.translate(vec2(30.0, 0.0)), Icon::Copy, Color32::BLACK, true);
+        });
+        let tints: Vec<(f32, Color32)> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Mesh(m) => m.vertices.first().map(|v| (v.pos.x, v.color)),
+                _ => None,
+            })
+            .collect();
+        out.textures_delta.clear();
+        let enabled: Vec<Color32> = tints.iter().filter(|(x, _)| *x < 28.0).map(|(_, c)| *c).collect();
+        let disabled: Vec<Color32> = tints.iter().filter(|(x, _)| *x >= 28.0).map(|(_, c)| *c).collect();
+        assert!(enabled.contains(&Color32::BLACK), "the outline is in the ink: {enabled:?}");
+        assert!(enabled.iter().any(|c| c.b() > c.r() + 60), "the soft fill is the blue accent: {enabled:?}");
+        assert!(!disabled.is_empty() && disabled.iter().all(|c| c.a() < 128), "a disabled icon fades: {disabled:?}");
     }
 
     #[test]
