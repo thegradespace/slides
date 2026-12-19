@@ -22,6 +22,7 @@ egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"
 egui_extras = { workspace = true }
 craft-ui = { workspace = true }
 craft-behavior = { workspace = true }
+craft-i18n = { workspace = true }
 craft-host = { workspace = true }
 craft-keymap = { workspace = true }
 craft-theme = { workspace = true }

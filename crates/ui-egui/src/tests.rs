@@ -707,12 +707,10 @@ fn preferences_cancel_restores_the_settings_done_keeps_them() {
     let change = |harness: &mut egui_kittest::Harness<'static, SlideApp>| {
         harness.state_mut().run("app.preferences", json!({})).unwrap();
         harness.run_steps(2);
-        for label in ["Dark appearance", "Show smart guides", "Snap objects to grid"] {
-            harness
-                .query_all_by_role_and_label(egui::accesskit::Role::CheckBox, label)
-                .next()
-                .unwrap_or_else(|| panic!("no {label} checkbox"))
-                .click_accesskit();
+        // Dark appearance is on the General page, the other two on Editing.
+        for label in ["Dark appearance", "Editing", "Show smart guides", "Snap objects to grid"] {
+            let role = if label == "Editing" { egui::accesskit::Role::Button } else { egui::accesskit::Role::Switch };
+            harness.query_all_by_role_and_label(role, label).next().unwrap_or_else(|| panic!("no {label} switch")).click_accesskit();
             harness.run_steps(2);
         }
         assert_ne!(harness.state().ui.brightness, dark_before, "the dialog previews the appearance");

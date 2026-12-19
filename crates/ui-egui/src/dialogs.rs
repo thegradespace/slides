@@ -49,7 +49,7 @@ pub(crate) fn title(id: &str) -> &'static str {
         "tabs" => "Tabs",
         "font" => "Font",
         "about" => "About Gradespace Slides",
-        "preferences" => "Preferences",
+        "preferences" => "Options",
         "autocorrect" => "AutoCorrect",
         "gridOptions" => "Grid Options",
         "columns" => "Columns",
@@ -95,11 +95,15 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
         window = window.default_size(vec2(760.0, 420.0)).min_width(720.0).min_height(420.0);
     } else if d.id == "themeFonts" {
         window = window.default_size(vec2(460.0, 320.0)).min_width(420.0).min_height(300.0);
+    } else if d.id == "preferences" {
+        // Options: the page list beside a page of cards.
+        window = window.default_size(vec2(880.0, 600.0)).min_width(860.0);
     }
     window.show(ctx, |ui| {
         ui.set_min_width(match d.id.as_str() {
             "themeColors" => 700.0,
             "themeFonts" => 400.0,
+            "preferences" => 860.0,
             _ => 340.0,
         });
         if d.id == "themeColors" {
@@ -214,6 +218,7 @@ mod font;
 mod grid_options;
 mod hyperlink;
 mod language;
+mod options_cards;
 mod paragraph;
 mod photo_album;
 mod preferences;

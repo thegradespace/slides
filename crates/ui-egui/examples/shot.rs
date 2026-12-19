@@ -11,7 +11,7 @@
 //! ```
 //!
 //! The second argument is `light` (the default) or `dark`. A third opens a dialog by id (`about`,
-//! `preferences`), a File page (`file:home`, `file:open`…) or a ribbon tab (`tab:insert`); `icons`
+//! `preferences`, or `preferences:editing` for an Options page), a File page (`file:home`, `file:open`…) or a ribbon tab (`tab:insert`); `icons`
 //! draws every UI icon instead, at ribbon sizes, enabled and disabled. The
 //! recent list is the paths in `SHOT_RECENT`, one a line; set `HOME` too to see their short
 //! folder names as a user would.
@@ -41,7 +41,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("icons") => return icon_sheet(&out, dark),
         Some(id) => {
+            // `preferences:editing` opens Options on its Editing page.
+            let (id, page) = id.split_once(':').unwrap_or((id, ""));
             app.run("app.dialog", serde_json::json!({ "id": id }))?;
+            if let (false, Some(d)) = (page.is_empty(), app.dialog.as_mut()) {
+                d.fields.insert("page".into(), page.into());
+            }
         }
         None => {}
     }
