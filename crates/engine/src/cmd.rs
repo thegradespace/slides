@@ -3,6 +3,7 @@
 pub mod animation;
 pub mod arrange;
 pub mod artistic;
+pub mod assistant;
 pub mod background;
 pub mod compress;
 pub mod design;
@@ -165,6 +166,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         let mut v = Vec::new();
         v.extend(file::specs());
         v.extend(my_templates::specs());
+        v.extend(assistant::specs());
         v.extend(edit::specs());
         v.extend(slide::specs());
         v.extend(reuse::specs());
