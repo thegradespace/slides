@@ -46,9 +46,9 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let count = s.doc()?.doc.slides.len();
     let current = s.doc()?.selection.slide;
-    let mut at = opt_usize_param(p, "at", "assistant.apply")?.unwrap_or(if count == 0 { 0 } else { current + 1 }).min(count);
+    let start = opt_usize_param(p, "at", "assistant.apply")?.unwrap_or(if count == 0 { 0 } else { current + 1 }).min(count);
     let mut made = vec![];
-    for spec in slides {
+    for (at, spec) in (start..).zip(slides) {
         let mut new = json!({"at": at});
         if let Some(l) = spec.get("layout").and_then(Value::as_str) {
             new["layout"] = json!(l);
@@ -62,7 +62,6 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
         s.execute("slide.new", &new)?;
         finish(s, at, spec)?;
         made.push(at);
-        at += 1;
     }
     if let Some(&first) = made.first() {
         s.execute("slide.go", &json!({"index": first}))?;
