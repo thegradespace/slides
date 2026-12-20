@@ -359,5 +359,7 @@ in craft-fonts, including the LXGW Reserved Font Names and original Klee notice.
 
 | File | Source | Licence | Use |
 | --- | --- | --- | --- |
-| `crates/ui-egui/fonts/Figtree-{Regular,SemiBold,Bold}.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
+| `crates/ui-egui/fonts/Figtree-Regular.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
+| `crates/ui-egui/fonts/Figtree-SemiBold.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
+| `crates/ui-egui/fonts/Figtree-Bold.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
 | `crates/ui-egui/fonts/Jost-SemiBold.ttf` | Jost by the Jost Project Authors (indestructible type*), https://github.com/google/fonts/tree/main/ofl/jost (static weight cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Jost.txt) | page and pane headings |
