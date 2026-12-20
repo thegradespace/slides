@@ -15,6 +15,21 @@ fn key(var: &str) -> Option<Secret> {
 }
 
 fn main() {
+    // GS_LIVE_PICTURE_ONLY: draw exactly one picture and stop (one paid image, no Claude call).
+    if std::env::var_os("GS_LIVE_PICTURE_ONLY").is_some() {
+        use deckcraft_assistant::Transport as _;
+        let openai = key("GS_LIVE_OPENAI_KEY_FILE").expect("GS_LIVE_OPENAI_KEY_FILE");
+        let (w, h) = picture_size(16.0, 9.0);
+        let started = std::time::Instant::now();
+        let png = Live
+            .picture(&openai, "Green aurora over a snowy pine forest at night, calm dark sky across the upper third", w, h)
+            .unwrap_or_else(|e| panic!("picture: {e}"));
+        println!("picture {w}x{h}: {} bytes in {:.1}s, png={}", png.len(), started.elapsed().as_secs_f32(), png.starts_with(b"\x89PNG"));
+        if let Some(out) = std::env::var_os("GS_LIVE_PICTURE_OUT") {
+            std::fs::write(out, &png).expect("write picture");
+        }
+        return;
+    }
     let claude = key("GS_LIVE_CLAUDE_KEY_FILE");
     let openai = key("GS_LIVE_OPENAI_KEY_FILE");
     let brief = Brief {

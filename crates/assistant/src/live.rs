@@ -148,6 +148,9 @@ pub fn picture(key: &Secret, description: &str, width: u32, height: u32, url: &s
         .timeout_recv_response(Some(std::time::Duration::from_secs(300)))
         .timeout_recv_body(Some(std::time::Duration::from_secs(300)))
         .http_status_as_error(false)
+        // The operating system's own certificate store: ureq is built without bundled roots, and
+        // without this setting it refuses to connect at all.
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .build()
         .into();
     let mut response = agent
@@ -180,4 +183,17 @@ pub(crate) fn picture_reply(status: u16, value: &serde_json::Value) -> Result<Ve
         return Err(Error::BadReply("empty picture".to_owned()));
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod network {
+    use super::*;
+
+    /// Reaches OpenAI over TLS with a made-up key: the answer must be the service refusing the
+    /// key, not a failure to connect. Free; needs the network, so it is ignored by default.
+    #[test]
+    #[ignore = "needs the network"]
+    fn openai_is_reached_over_tls() {
+        assert_eq!(picture(&Secret::new("sk-not-a-real-key-000000000000"), "x", 1536, 864, IMAGE_URL), Err(Error::Unauthorised));
+    }
 }
