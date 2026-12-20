@@ -278,7 +278,7 @@ fn show_page(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, page: &Page, searc
     let matcher = craft_i18n::matcher::Matcher::new(&craft_i18n::Folder::new("en"), search.trim());
     let searching = !matcher.is_empty();
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(page.title).font(theme::bold(20.0)).color(t.text));
+        ui.label(egui::RichText::new(page.title).font(theme::heading(20.0)).color(t.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // Reset under a search would reset rows the search hides, so it waits for the full page.
             if !searching && page.id != "assistant" {

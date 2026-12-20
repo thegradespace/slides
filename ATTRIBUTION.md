@@ -354,3 +354,10 @@ in craft-fonts, including the LXGW Reserved Font Names and original Klee notice.
 | Family | Author | Source | Licence | Use |
 |---|---|---|---|---|
 | LXGW WenKai Lite Regular 1.530 | LXGW; original Klee Project Authors / Fontworks | https://github.com/lxgw/LxgwWenKai-Lite/tree/b712c83d98acf977bacfb7fb010207802808bda9 | OFL-1.1, unmodified upstream font | Native Chinese glyph fallback after existing UI faces; font SHA256 `f799a538a3355877e597a0ae04050e897932c9ae7689eb9227c2953c5dd549ea`, OFL SHA256 `0333a85fe077b6849f8e417acc44e8bd879442ceb681e271acf93e2d57fd4e2e` |
+
+## Interface fonts
+
+| File | Source | Licence | Use |
+| --- | --- | --- | --- |
+| `crates/ui-egui/fonts/Figtree-{Regular,SemiBold,Bold}.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
+| `crates/ui-egui/fonts/Jost-SemiBold.ttf` | Jost by the Jost Project Authors (indestructible type*), https://github.com/google/fonts/tree/main/ofl/jost (static weight cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Jost.txt) | page and pane headings |

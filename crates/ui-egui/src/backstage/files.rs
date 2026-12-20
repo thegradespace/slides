@@ -509,7 +509,7 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
         Some(_) => "Good evening",
         None => "Welcome",
     };
-    ui.label(RichText::new(greeting).font(theme::bold(30.0)).color(t.text));
+    ui.label(RichText::new(greeting).font(theme::heading(30.0)).color(t.text));
     ui.add_space(18.0);
 
     // Carry on where you left off: the most recent presentation, when it is still there.
@@ -548,7 +548,7 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
     }
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Start something new").font(theme::bold(16.0)).color(t.text));
+        ui.label(RichText::new("Start something new").font(theme::heading(16.0)).color(t.text));
         ui.add_space(12.0);
         if arrow_link(ui, "More themes and templates") {
             out.page = Some(Page::New);
@@ -561,7 +561,7 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
     let more = app.ui.recent.len() > 8;
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Recent").font(theme::bold(16.0)).color(t.text));
+            ui.label(RichText::new("Recent").font(theme::heading(16.0)).color(t.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 search(ui, &mut bs.query, "Search for a file", 260.0);
             });

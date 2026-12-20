@@ -244,7 +244,7 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     });
 }
 
-/// UI fonts: Inter (from craft-fonts) when embedded, a Japanese UI face for CJK, then egui's.
+/// UI fonts: Figtree, with Jost for headings ([`BRAND_FACES`]); then Inter and the other craft-fonts faces as fallbacks, a Japanese UI face for CJK, then egui's.
 pub fn install_fonts(ctx: &egui::Context) {
     install_fonts_with(ctx, &[]);
 }
@@ -301,6 +301,7 @@ pub fn font_definitions(extra: &[std::sync::Arc<deckcraft_fonts::FontFace>]) -> 
             }
         }
     }
+    brand_faces(&mut defs);
     add_fallback_faces(&mut defs, extra);
     // The Japanese interface face (the first one when Inter isn't embedded) hints its en and em
     // dashes, bars thinner than a pixel, down to nothing, so they drew as gaps in interface text;
@@ -313,6 +314,31 @@ pub fn font_definitions(extra: &[std::sync::Arc<deckcraft_fonts::FontFace>]) -> 
         }
     }
     defs
+}
+
+/// The Gradespace interface faces (SIL Open Font License, `fonts/OFL-*.txt`): Figtree heads the
+/// text and bold chains, so every face after it is only a fallback for what Figtree lacks, and
+/// Jost SemiBold heads the `heading` family that [`heading`] names.
+pub const BRAND_FACES: [(&str, &[u8]); 4] = [
+    ("Figtree Regular", include_bytes!("../fonts/Figtree-Regular.ttf")),
+    ("Figtree SemiBold", include_bytes!("../fonts/Figtree-SemiBold.ttf")),
+    ("Figtree Bold", include_bytes!("../fonts/Figtree-Bold.ttf")),
+    ("Jost SemiBold", include_bytes!("../fonts/Jost-SemiBold.ttf")),
+];
+
+fn brand_faces(defs: &mut FontDefinitions) {
+    for (name, bytes) in BRAND_FACES {
+        defs.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_static(bytes)));
+    }
+    let text = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let front = |first: &str, rest: &[String]| std::iter::once(first.to_owned()).chain(rest.iter().cloned()).collect::<Vec<_>>();
+    let bold = defs.families.get(&FontFamily::Name("bold".into())).cloned().unwrap_or_default();
+    defs.families.insert(FontFamily::Proportional, front("Figtree Regular", &text));
+    defs.families.insert(FontFamily::Name("bold".into()), front("Figtree SemiBold", &bold));
+    defs.families.insert(FontFamily::Name(craft_ui::fonts::SEMIBOLD.into()), front("Figtree SemiBold", &bold));
+    defs.families.insert(craft_ui::fonts::FontRef::signature().family(), front("Figtree Regular", &text));
+    // Jost for page and pane headings, then the bold chain for what Jost lacks.
+    defs.families.insert(FontFamily::Name("heading".into()), front("Jost SemiBold", &front("Figtree SemiBold", &bold)));
 }
 
 /// Add `faces` after every other font of each interface family (the last fallbacks).
@@ -329,6 +355,11 @@ pub fn add_fallback_faces(defs: &mut FontDefinitions, faces: &[std::sync::Arc<de
             list.push(name.clone());
         }
     }
+}
+
+/// Page and pane headings, in Jost.
+pub fn heading(size: f32) -> egui::FontId {
+    egui::FontId::new(size, FontFamily::Name("heading".into()))
 }
 
 pub fn bold(size: f32) -> egui::FontId {
