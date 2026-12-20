@@ -18,6 +18,12 @@ impl Transport for Fake {
     fn send(&self, _: Provider, _: &Secret, p: &Prompt) -> Result<String, Error> {
         if p.user.contains("Plan a presentation") {
             Ok("<outline>\nThe northern lights\nThe Sun sends particles\nEarth steers them\n</outline>".into())
+        } else if p.user.contains("<presentation>") {
+            Ok(r##"<slides>{"slides": [{"number": 2, "title": "Keep me", "body": ["Short point"]}]}</slides>"##.into())
+        } else if p.user.contains("Add a chart") {
+            Ok(r##"<slides>{"slides": [{"title": "Keep me", "body": ["First point"], "items": [
+              {"kind": "chart", "rect": [480, 140, 420, 300], "type": "column", "categories": ["Oct", "Nov"], "series": [{"name": "Nights", "values": [4, 7]}]}
+            ]}]}</slides>"##.into())
         } else if p.user.contains("<instruction>") {
             Ok(r##"<slides>{"slides": [{"title": "Where do the particles come from?", "body": ["Solar wind"], "background": {"color": "#0B1F3A"}}]}</slides>"##.into())
         } else {
@@ -145,13 +151,51 @@ fn an_edit_is_shown_then_accepted_in_place() {
     assistant::confirm(&mut app, None);
     settle(&mut app);
     let p = app.assistant.proposal.clone().expect("a proposal");
-    assert_eq!(p.after.title, "Where do the particles come from?");
+    assert_eq!(p.changes[0].after.title, "Where do the particles come from?");
     assert_eq!(assistant::current_slide(&app).unwrap().1.title, "Keep me", "nothing changes before Accept");
     let undo = undo_len(&app);
     assistant::accept(&mut app);
     assert_eq!(assistant::current_slide(&app).unwrap().1.title, "Where do the particles come from?");
     assert_eq!(slides(&app), 2, "the slide is changed, not added");
     assert_eq!(undo_len(&app), undo + 1);
+}
+
+/// Whole presentation: only the slides that change are proposed, and Accept is one undo step.
+#[test]
+fn a_whole_presentation_change_is_proposed_then_accepted() {
+    let mut app = app(true, false);
+    app.assistant.whole = true;
+    app.assistant.instruction = "Shorter bullets everywhere".into();
+    let deck = assistant::deck_slides(&app);
+    assert_eq!(deck.len(), 2);
+    assistant::plan(&mut app, Job::Revise { deck });
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    let p = app.assistant.proposal.clone().expect("a proposal");
+    assert_eq!(p.changes.len(), 1);
+    assert_eq!(p.changes[0].index, 1);
+    let undo = undo_len(&app);
+    assistant::accept(&mut app);
+    let body = assistant::current_slide(&app).unwrap().1.body;
+    assert_eq!(body, ["Short point"]);
+    assert_eq!(undo_len(&app), undo + 1);
+}
+
+/// An edit can add a chart to an existing slide, leaving its text untouched.
+#[test]
+fn an_edit_adds_a_chart_to_the_slide() {
+    let mut app = app(true, false);
+    let (index, before) = assistant::current_slide(&app).unwrap();
+    app.assistant.instruction = "Add a chart of sightings".into();
+    assistant::plan(&mut app, Job::Edit { index, before });
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    assistant::accept(&mut app);
+    let d = app.session.active().unwrap();
+    let charts = d.doc.slides[1].shapes.iter().filter(|sh| matches!(sh.kind, deckcraft_model::ShapeKind::Chart(_))).count();
+    assert_eq!(charts, 1);
+    let (_, after) = assistant::current_slide(&app).unwrap();
+    assert_eq!((after.title.as_str(), after.existing.len()), ("Keep me", 1), "the chart is now listed as on the slide");
 }
 
 fn harness(app: SlideApp) -> Harness<'static, SlideApp> {

@@ -477,6 +477,8 @@ impl ImeResetPhase {
 #[cfg(test)]
 mod animpane_tests;
 #[cfg(test)]
+mod assistant_tests;
+#[cfg(test)]
 mod browsetheme_tests;
 #[cfg(test)]
 mod compare_tests;
@@ -510,8 +512,6 @@ mod slide_size_tests;
 mod split_button_tests;
 #[cfg(test)]
 mod texture_limit_tests;
-#[cfg(test)]
-mod assistant_tests;
 #[cfg(test)]
 mod ui_soak_tests;
 #[cfg(test)]

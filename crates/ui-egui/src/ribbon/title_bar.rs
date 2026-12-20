@@ -80,7 +80,9 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
             let from = app.session.active().map(|d| d.selection.slide).unwrap_or(0);
             app.start_show(from, false);
         }
-        if icon_toggle(&mut right, Icon::Assistant, "Assistant: build or change slides", has_doc, app.ui.pane.as_deref() == Some("assistant")).clicked() {
+        if icon_toggle(&mut right, Icon::Assistant, "Assistant: build or change slides", has_doc, app.ui.pane.as_deref() == Some("assistant"))
+            .clicked()
+        {
             let _ = app.run("view.pane", json!({"pane": "assistant", "toggle": true}));
         }
         if icon_toggle(&mut right, Icon::CommentsBubble, "Comments", has_doc, app.ui.pane.as_deref() == Some("comments")).clicked() {

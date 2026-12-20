@@ -37,6 +37,7 @@ fn main() {
         slides: 3,
         pictures: openai.is_some(),
         theme_colors: vec!["#0B1F3A".into(), "#4F8CFF".into()],
+        size: (960.0, 540.0),
     };
     let started = std::time::Instant::now();
     let titles = outline(&Live, claude.as_ref(), &brief).unwrap_or_else(|e| panic!("outline: {e}"));
@@ -53,9 +54,26 @@ fn main() {
         };
         println!("  [{}] {} | {} bullets | notes {} chars | {bg}", s.layout.as_deref().unwrap_or("-"), s.title, s.body.len(), s.notes.len());
     }
-    let changed = edit(&Live, claude.as_ref(), &specs[1], "Make the title a question and give it a dark blue background", false, &brief.theme_colors)
-        .unwrap_or_else(|e| panic!("edit: {e}"));
+    let changed = edit(
+        &Live,
+        claude.as_ref(),
+        &specs[1],
+        "Make the title a question and give it a dark blue background",
+        &deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size },
+    )
+    .unwrap_or_else(|e| panic!("edit: {e}"));
     println!("edit ({:.1}s): {} | {:?}", started.elapsed().as_secs_f32(), changed.title, changed.background);
+    let look = deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size };
+    let charted = edit(&Live, claude.as_ref(), &specs[1], "Add a column chart of clear nights seen: October 4, November 7, December 9", &look)
+        .unwrap_or_else(|e| panic!("edit with a chart: {e}"));
+    println!("chart edit ({:.1}s): {:?}", started.elapsed().as_secs_f32(), charted.items.iter().map(deckcraft_assistant::Item::label).collect::<Vec<_>>());
+    assert!(charted.items.iter().any(|i| matches!(i, deckcraft_assistant::Item::Chart { .. })), "a chart was added");
+    let deck: Vec<(usize, deckcraft_assistant::SlideSpec)> = specs.iter().cloned().enumerate().collect();
+    let revised = deckcraft_assistant::revise(&Live, claude.as_ref(), &deck, "Shorter bullets everywhere, at most six words each", &look)
+        .unwrap_or_else(|e| panic!("revise: {e}"));
+    for (i, s) in &revised {
+        println!("revise ({:.1}s): slide {} -> {:?}", started.elapsed().as_secs_f32(), i + 1, s.body);
+    }
     if openai.is_some() {
         let size = picture_size(16.0, 9.0);
         draw_pictures(&Live, openai.as_ref(), &mut specs, size, |d, of| println!("picture {d} of {of} ({:.1}s)", started.elapsed().as_secs_f32()))

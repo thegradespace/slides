@@ -32,8 +32,16 @@ fn key() -> Secret {
     Secret::new("sk-test-0000000000000000")
 }
 
+fn rules(pictures: bool) -> Rules {
+    Rules::new(pictures, (960.0, 540.0))
+}
+
+fn look(pictures: bool) -> Look {
+    Look { pictures, theme_colors: vec![], size: (960.0, 540.0) }
+}
+
 fn brief(slides: usize, pictures: bool) -> Brief {
-    Brief { request: "A talk for Year 9 on the northern lights".into(), slides, pictures, theme_colors: vec!["#0B1F3A".into()] }
+    Brief { request: "A talk for Year 9 on the northern lights".into(), slides, pictures, theme_colors: vec!["#0B1F3A".into()], size: (960.0, 540.0) }
 }
 
 #[test]
@@ -84,24 +92,24 @@ fn slides_are_read_with_their_backgrounds() {
 
 #[test]
 fn pictures_nobody_asked_for_are_left_out() {
-    let got = reply::slides(TWO, 2, false).unwrap();
+    let got = reply::slides(TWO, 2, rules(false)).unwrap();
     assert_eq!(got[0].background, None);
     assert!(!prompt::slides(&brief(2, false), &["a".into(), "b".into()]).system.contains("\"picture\""));
 }
 
 #[test]
 fn the_wrong_number_of_slides_or_a_missing_title_is_refused() {
-    assert!(matches!(reply::slides(TWO, 3, true), Err(Error::BadReply(_))));
+    assert!(matches!(reply::slides(TWO, 3, rules(true)), Err(Error::BadReply(_))));
     let untitled = r#"<slides>{"slides": [{"title": "  ", "body": []}]}</slides>"#;
-    assert!(matches!(reply::slides(untitled, 1, true), Err(Error::BadReply(_))));
+    assert!(matches!(reply::slides(untitled, 1, rules(true)), Err(Error::BadReply(_))));
     let broken = r#"<slides>{"slides": [</slides>"#;
-    assert!(matches!(reply::slides(broken, 1, true), Err(Error::BadReply(_))));
+    assert!(matches!(reply::slides(broken, 1, rules(true)), Err(Error::BadReply(_))));
 }
 
 #[test]
 fn bad_colours_and_unknown_layouts_are_dropped() {
     let text = r#"<slides>[{"layout": "fancy", "title": "T", "background": {"color": "blue"}}]</slides>"#;
-    let got = reply::slides(text, 1, true).unwrap();
+    let got = reply::slides(text, 1, rules(true)).unwrap();
     assert_eq!(got[0].layout, None);
     assert_eq!(got[0].background, None);
 }
@@ -109,8 +117,9 @@ fn bad_colours_and_unknown_layouts_are_dropped() {
 #[test]
 fn an_edit_shows_the_slide_and_returns_one() {
     let current = SlideSpec { title: "Old title".into(), body: vec!["one".into()], ..SlideSpec::default() };
-    let fake = Fake::answering(&[r##"<slides>{"slides": [{"title": "New title", "body": ["one", "two"], "background": {"color": "#112233"}}]}</slides>"##]);
-    let got = edit(&fake, Some(&key()), &current, "Add a second point and darken it", false, &[]).unwrap();
+    let fake =
+        Fake::answering(&[r##"<slides>{"slides": [{"title": "New title", "body": ["one", "two"], "background": {"color": "#112233"}}]}</slides>"##]);
+    let got = edit(&fake, Some(&key()), &current, "Add a second point and darken it", &look(false)).unwrap();
     assert_eq!(got.title, "New title");
     assert_eq!(got.background, Some(Background::Color("#112233".into())));
     let prompt = &fake.prompts.lock().unwrap()[0];
@@ -120,7 +129,7 @@ fn an_edit_shows_the_slide_and_returns_one() {
 #[test]
 fn pictures_are_drawn_only_for_slides_that_want_one() {
     let fake = Fake::default();
-    let mut specs = reply::slides(TWO, 2, true).unwrap();
+    let mut specs = reply::slides(TWO, 2, rules(true)).unwrap();
     let mut heard = vec![];
     draw_pictures(&fake, Some(&key()), &mut specs, (1536, 864), |d, of| heard.push((d, of))).unwrap();
     assert_eq!(heard, [(1, 1)]);
@@ -131,10 +140,10 @@ fn pictures_are_drawn_only_for_slides_that_want_one() {
 
 #[test]
 fn pictures_need_the_openai_key() {
-    let mut specs = reply::slides(TWO, 2, true).unwrap();
+    let mut specs = reply::slides(TWO, 2, rules(true)).unwrap();
     assert_eq!(draw_pictures(&Fake::default(), None, &mut specs, (1536, 864), |_, _| {}), Err(Error::NoKey));
     // No pictures, no key needed.
-    let mut plain = reply::slides(TWO, 2, false).unwrap();
+    let mut plain = reply::slides(TWO, 2, rules(false)).unwrap();
     assert_eq!(draw_pictures(&Fake::default(), None, &mut plain, (1536, 864), |_, _| {}), Ok(()));
 }
 
@@ -192,4 +201,86 @@ mod live_replies {
         assert!(matches!(picture_reply(200, &json!({"data": []})), Err(Error::BadReply(_))));
         assert!(matches!(picture_reply(200, &json!({"data": [{"b64_json": "%%%"}]})), Err(Error::BadReply(_))));
     }
+}
+
+/// Items come back placed inside the slide, unknown kinds and pictures-when-off left out, and a
+/// table's rows made even.
+#[test]
+fn items_are_read_and_kept_on_the_slide() {
+    let text = r##"<slides>{"slides": [{"title": "Sales", "items": [
+        {"kind": "chart", "rect": [900, -20, 400, 300], "type": "radar", "title": "By term", "categories": ["A", "B"], "series": [{"name": "S", "values": [1, 2]}]},
+        {"kind": "table", "rect": [10, 10, 300, 100], "rows": [["Term", "Pupils"], ["Autumn"]]},
+        {"kind": "shape", "preset": "roundRect", "rect": [10, 400, 100, 50], "text": "Start", "fill": "#2f6bff"},
+        {"kind": "picture", "rect": [0, 0, 100, 100], "picture": "a forest"},
+        {"kind": "confetti", "rect": [0, 0, 10, 10]},
+        {"kind": "chart", "rect": [0, 0, 100, 100], "categories": [], "series": []}
+    ]}]}</slides>"##;
+    let got = reply::slides(text, 1, rules(false)).unwrap().remove(0);
+    assert_eq!(got.items.len(), 3, "{:?}", got.items);
+    match &got.items[0] {
+        Item::Chart { rect, kind, .. } => {
+            assert_eq!(kind, "column", "an unknown chart type becomes a column chart");
+            assert_eq!(*rect, [560.0, 0.0, 400.0, 300.0], "moved back onto the slide");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        got.items[1],
+        Item::Table { rect: [10.0, 10.0, 300.0, 100.0], rows: vec![vec!["Term".into(), "Pupils".into()], vec!["Autumn".into(), String::new()]] }
+    );
+    assert!(matches!(&got.items[2], Item::Shape { fill: Some(f), .. } if f == "#2F6BFF"));
+    let with_pictures = reply::slides(text, 1, rules(true)).unwrap().remove(0);
+    assert!(with_pictures.items.iter().any(|i| matches!(i, Item::Picture { .. })));
+}
+
+/// An edit can only remove what is on the slide, and only what changed is applied.
+#[test]
+fn an_edit_removes_only_known_items_and_applies_only_changes() {
+    let fake = Fake::answering(&[r##"<slides>{"slides": [{"title": "Old title", "body": ["one"], "remove": [7, 99]}]}</slides>"##]);
+    let current = SlideSpec {
+        title: "Old title".into(),
+        body: vec!["one".into()],
+        existing: vec![Existing { id: 7, kind: "picture".into(), rect: [0.0, 0.0, 10.0, 10.0], text: String::new() }],
+        ..SlideSpec::default()
+    };
+    let got = edit(&fake, Some(&key()), &current, "Take the photo off", &look(false)).unwrap();
+    assert_eq!(got.remove, [7]);
+    let prompt = &fake.prompts.lock().unwrap()[0];
+    assert!(prompt.user.contains("\"other\""), "Claude is told what else is on the slide");
+    let applied = got.changes_from(&current, |_| String::new());
+    assert_eq!(applied, serde_json::json!({"remove": [7]}), "unchanged text is not rewritten");
+}
+
+/// The whole presentation: only changed slides come back, numbered as sent; a number that was
+/// not sent is refused.
+#[test]
+fn a_whole_presentation_change_returns_only_what_changes() {
+    let deck: Vec<(usize, SlideSpec)> =
+        (0..3).map(|i| (i, SlideSpec { title: format!("Slide {i}"), body: vec!["long words here".into()], ..SlideSpec::default() })).collect();
+    let fake = Fake::answering(&[r##"<slides>{"slides": [
+        {"number": 3, "title": "Slide 2", "body": ["short"]},
+        {"number": 1, "title": "Slide 0", "body": ["long words here"]}
+    ]}</slides>"##]);
+    let got = revise(&fake, Some(&key()), &deck, "Shorter bullets", &look(false)).unwrap();
+    assert_eq!(got.len(), 1, "the unchanged slide 1 is dropped: {got:?}");
+    assert_eq!((got[0].0, got[0].1.body.as_slice()), (2, ["short".to_owned()].as_slice()));
+    let prompt = &fake.prompts.lock().unwrap()[0];
+    assert!(prompt.user.contains("<presentation>") && prompt.user.contains("\"number\":3"));
+    let bad = Fake::answering(&[r##"<slides>{"slides": [{"number": 9, "title": "X"}]}</slides>"##]);
+    assert!(matches!(revise(&bad, Some(&key()), &deck, "x", &look(false)), Err(Error::BadReply(_))));
+}
+
+/// A picture item is drawn at its own box's shape.
+#[test]
+fn picture_items_are_drawn_at_their_shape() {
+    let fake = Fake::default();
+    let mut specs = vec![SlideSpec {
+        title: "T".into(),
+        items: vec![Item::Picture { rect: [0.0, 0.0, 300.0, 300.0], description: "a fox".into() }],
+        ..SlideSpec::default()
+    }];
+    draw_pictures(&fake, Some(&key()), &mut specs, (1536, 864), |_, _| {}).unwrap();
+    assert!(matches!(specs[0].items[0], Item::Drawn { .. }));
+    let (_, w, h) = fake.pictures.lock().unwrap()[0].clone();
+    assert_eq!(w, h, "square box, square picture");
 }

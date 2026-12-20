@@ -2,7 +2,8 @@
 //!
 //! **Build** turns a request ("a 10-minute talk for Year 9 on the northern lights") into an
 //! outline the person checks and edits, then into slides. **Edit** rewrites or restyles one
-//! slide. Claude writes the words, layouts and colour backgrounds; picture backgrounds are drawn
+//! slide, or the whole presentation, and can add charts, tables, shapes, text boxes and pictures.
+//! Claude writes the words, layouts and colour backgrounds; picture backgrounds are drawn
 //! by OpenAI's image model. Both use the person's own keys, kept in the keychain ([`keys`]).
 //!
 //! The crate has no interface code and does not touch the presentation: it returns slide specs
@@ -19,7 +20,7 @@ pub mod reply;
 #[cfg(not(target_arch = "wasm32"))]
 pub use live::Live;
 pub use prompt::Prompt;
-pub use reply::{Background, SlideSpec};
+pub use reply::{Background, Existing, Item, Rules, SlideSpec};
 
 /// Who answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
@@ -152,7 +153,7 @@ fn need(key: Option<&Secret>) -> Result<&Secret, Error> {
 }
 
 /// What a Build request asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Brief {
     /// What the person typed.
     pub request: String,
@@ -162,7 +163,26 @@ pub struct Brief {
     pub pictures: bool,
     /// The presentation's theme colours (`#RRGGBB`), so backgrounds and text suit it.
     pub theme_colors: Vec<String>,
+    /// The slide size in points, for placing charts, tables, shapes and pictures.
+    pub size: (f64, f64),
 }
+
+/// How an Edit or a whole-presentation change may look.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    pub pictures: bool,
+    pub theme_colors: Vec<String>,
+    pub size: (f64, f64),
+}
+
+impl Look {
+    fn rules(&self) -> Rules {
+        Rules { pictures: self.pictures, size: self.size, need_title: false }
+    }
+}
+
+/// The most slides one whole-presentation change reads.
+pub const MAX_REVISE: usize = 30;
 
 /// Build, step one: an outline, one slide title a line, for the person to check.
 pub fn outline(transport: &dyn Transport, claude: Option<&Secret>, brief: &Brief) -> Result<Vec<String>, Error> {
@@ -173,18 +193,58 @@ pub fn outline(transport: &dyn Transport, claude: Option<&Secret>, brief: &Brief
 /// Build, step two: the slides for the outline the person accepted.
 pub fn slides(transport: &dyn Transport, claude: Option<&Secret>, brief: &Brief, outline: &[String]) -> Result<Vec<SlideSpec>, Error> {
     let text = transport.send(Provider::Claude, need(claude)?, &prompt::slides(brief, outline))?;
-    reply::slides(&text, outline.len(), brief.pictures)
+    reply::slides(&text, outline.len(), Rules::new(brief.pictures, brief.size))
 }
 
-/// Edit: one slide (its current title, body and notes) changed as the person asks.
-pub fn edit(transport: &dyn Transport, claude: Option<&Secret>, current: &SlideSpec, instruction: &str, pictures: bool, theme_colors: &[String]) -> Result<SlideSpec, Error> {
-    let text = transport.send(Provider::Claude, need(claude)?, &prompt::edit(current, instruction, pictures, theme_colors))?;
-    let mut v = reply::slides(&text, 1, pictures)?;
-    Ok(v.remove(0))
+/// Edit: one slide (its title, body, notes and what else is on it) changed as the person asks.
+pub fn edit(transport: &dyn Transport, claude: Option<&Secret>, current: &SlideSpec, instruction: &str, look: &Look) -> Result<SlideSpec, Error> {
+    let text = transport.send(Provider::Claude, need(claude)?, &prompt::edit(current, instruction, look))?;
+    let mut v = reply::slides(&text, 1, look.rules())?;
+    let mut spec = v.remove(0);
+    keep_known(&mut spec, current);
+    Ok(spec)
 }
 
-/// The pictures a set of slides asks for, drawn: each [`Background::Picture`] description is
-/// replaced by the PNG. `progress` hears (done, of) after each one.
+/// Whole presentation: `deck` holds (0-based index, slide) for each slide sent, in order. Returns
+/// only the slides Claude changes.
+pub fn revise(
+    transport: &dyn Transport,
+    claude: Option<&Secret>,
+    deck: &[(usize, SlideSpec)],
+    instruction: &str,
+    look: &Look,
+) -> Result<Vec<(usize, SlideSpec)>, Error> {
+    let deck = &deck[..deck.len().min(MAX_REVISE)];
+    let text = transport.send(Provider::Claude, need(claude)?, &prompt::revise(deck, instruction, look))?;
+    let numbers: Vec<usize> = deck.iter().map(|(i, _)| i + 1).collect();
+    let mut changed = reply::revised(&text, &numbers, look.rules())?;
+    for (i, spec) in &mut changed {
+        if let Some((_, before)) = deck.iter().find(|(j, _)| j == i) {
+            keep_known(spec, before);
+        }
+    }
+    changed.retain(|(i, spec)| deck.iter().find(|(j, _)| j == i).is_none_or(|(_, before)| spec.differs_from(before)));
+    Ok(changed)
+}
+
+/// Only ids that are on the slide may be removed.
+fn keep_known(spec: &mut SlideSpec, before: &SlideSpec) {
+    spec.remove.retain(|id| before.existing.iter().any(|e| e.id == *id));
+}
+
+/// How many pictures `specs` still need drawn (backgrounds and picture items).
+pub fn pictures_wanted(specs: &[SlideSpec]) -> usize {
+    specs
+        .iter()
+        .map(|s| {
+            usize::from(matches!(s.background, Some(Background::Picture(_)))) + s.items.iter().filter(|i| matches!(i, Item::Picture { .. })).count()
+        })
+        .sum()
+}
+
+/// The pictures a set of slides asks for, drawn: each [`Background::Picture`] and
+/// [`Item::Picture`] description is replaced by the PNG. Backgrounds are drawn at `background`
+/// size; a picture item at its own box's shape. `progress` hears (done, of) after each one.
 pub fn draw_pictures(
     transport: &dyn Transport,
     openai: Option<&Secret>,
@@ -192,7 +252,7 @@ pub fn draw_pictures(
     (width, height): (u32, u32),
     mut progress: impl FnMut(usize, usize),
 ) -> Result<(), Error> {
-    let of = specs.iter().filter(|s| matches!(s.background, Some(Background::Picture(_)))).count();
+    let of = pictures_wanted(specs);
     if of == 0 {
         return Ok(());
     }
@@ -204,6 +264,15 @@ pub fn draw_pictures(
             spec.background = Some(Background::Drawn(png));
             done += 1;
             progress(done, of);
+        }
+        for item in &mut spec.items {
+            if let Item::Picture { rect, description } = item {
+                let (w, h) = picture_size(rect[2], rect[3]);
+                let png = transport.picture(key, description, w, h)?;
+                *item = Item::Drawn { rect: *rect, png };
+                done += 1;
+                progress(done, of);
+            }
         }
     }
     Ok(())

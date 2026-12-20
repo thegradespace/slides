@@ -3,8 +3,9 @@
 //! **Build**: the person says what the presentation is for, picks how many slides and whether
 //! some get picture backgrounds, and gets an outline to check and edit. "Make slides" writes them
 //! (Claude), draws the pictures (OpenAI), and adds them after the current slide in one undo step
-//! (`assistant.apply`). **Edit**: one slide, changed as the person asks, shown Before and After;
-//! Accept writes it back, again one undo step.
+//! (`assistant.apply`). **Edit**: this slide or the whole presentation, changed as the person asks
+//! (words, backgrounds, and added charts, tables, shapes, text boxes and pictures), shown Before
+//! and After; Accept writes it back, again one undo step.
 //!
 //! Nothing is sent before the person presses Send on the "Ready to send" card, which says where
 //! the request goes. Keys are the person's own, kept in the keychain and set in Options ›
@@ -13,8 +14,8 @@
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
-use deckcraft_assistant::{self as ai, Background, Brief, Error, KeyStore, Provider, Secret, SlideSpec, Transport};
-use deckcraft_model::PhType;
+use deckcraft_assistant::{self as ai, Background, Brief, Error, Existing, Item, KeyStore, Look, Provider, Secret, SlideSpec, Transport};
+use deckcraft_model::{PhType, ShapeKind};
 use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Stroke, Ui, vec2};
 use serde_json::json;
 
@@ -35,7 +36,14 @@ pub enum Job {
     Outline,
     Slides,
     /// Slide `index` (0-based), as it was when the request was made.
-    Edit { index: usize, before: SlideSpec },
+    Edit {
+        index: usize,
+        before: SlideSpec,
+    },
+    /// The whole presentation (or the slides sent), as it was.
+    Revise {
+        deck: Vec<(usize, SlideSpec)>,
+    },
 }
 
 /// A finished request's answer.
@@ -44,6 +52,7 @@ pub enum Done {
     Outline(Vec<String>),
     Slides(Vec<SlideSpec>),
     Edit(SlideSpec),
+    Revise(Vec<(usize, SlideSpec)>),
 }
 
 pub struct Running {
@@ -55,12 +64,20 @@ pub struct Running {
     pub progress: Arc<Mutex<(usize, usize)>>,
 }
 
-/// An Edit answer waiting for Accept or Reject.
+/// One slide's change in a proposal.
 #[derive(Clone, Debug)]
-pub struct Proposal {
+pub struct Change {
     pub index: usize,
     pub before: SlideSpec,
     pub after: SlideSpec,
+}
+
+/// An Edit answer waiting for Accept or Reject: one slide's change, or several.
+#[derive(Clone, Debug)]
+pub struct Proposal {
+    pub changes: Vec<Change>,
+    /// Whether it answers a whole-presentation request ("no change" reads differently).
+    pub whole: bool,
     pub document: u64,
 }
 
@@ -77,6 +94,8 @@ pub struct AssistantPane {
     pub outline: Vec<String>,
     /// Edit: what to change.
     pub instruction: String,
+    /// Edit: the whole presentation rather than this slide.
+    pub whole: bool,
     /// The request on the "Ready to send" card.
     pub planned: Option<Job>,
     pub running: Option<Running>,
@@ -104,6 +123,7 @@ impl Default for AssistantPane {
             pictures: false,
             outline: Vec::new(),
             instruction: String::new(),
+            whole: false,
             planned: None,
             running: None,
             proposal: None,
@@ -232,6 +252,11 @@ fn slide_size(app: &SlideApp) -> (f64, f64) {
 pub fn current_slide(app: &SlideApp) -> Option<(usize, SlideSpec)> {
     let d = app.session.active()?;
     let index = d.selection.slide;
+    slide_spec(d, index).map(|s| (index, s))
+}
+
+/// Slide `index` as the Assistant sees it.
+fn slide_spec(d: &deckcraft_engine::DocState, index: usize) -> Option<SlideSpec> {
     let slide = d.doc.slides.get(index)?;
     let text = |kinds: &[PhType]| {
         slide
@@ -241,9 +266,52 @@ pub fn current_slide(app: &SlideApp) -> Option<(usize, SlideSpec)> {
             .and_then(|sh| sh.text.as_ref().map(|t| t.text()))
             .unwrap_or_default()
     };
-    let title = text(&[PhType::Title, PhType::CtrTitle]).trim().to_owned();
-    let body = text(&[PhType::Body, PhType::SubTitle, PhType::Obj]).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
-    Some((index, SlideSpec { layout: None, title, body, notes: slide.notes_text().trim().to_owned(), background: None }))
+    Some(SlideSpec {
+        title: text(&[PhType::Title, PhType::CtrTitle]).trim().to_owned(),
+        body: text(&[PhType::Body, PhType::SubTitle, PhType::Obj]).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect(),
+        notes: slide.notes_text().trim().to_owned(),
+        existing: existing(d, index),
+        ..SlideSpec::default()
+    })
+}
+
+/// What is on slide `index` besides its title and body placeholders.
+fn existing(d: &deckcraft_engine::DocState, index: usize) -> Vec<Existing> {
+    let Some(slide) = d.doc.slides.get(index) else { return vec![] };
+    slide
+        .shapes
+        .iter()
+        .filter(|sh| {
+            !sh.ph.as_ref().is_some_and(|ph| matches!(ph.kind, PhType::Title | PhType::CtrTitle | PhType::Body | PhType::SubTitle | PhType::Obj))
+        })
+        .filter(|sh| !sh.ph.as_ref().is_some_and(|ph| matches!(ph.kind, PhType::SlideNum | PhType::Date | PhType::Footer | PhType::Header)))
+        .take(24)
+        .map(|sh| {
+            let x = deckcraft_engine::cmd::xfrm_of(&d.doc, &d.selection, sh);
+            let kind = match &sh.kind {
+                ShapeKind::Picture { .. } => "picture",
+                ShapeKind::Chart(_) => "chart",
+                ShapeKind::Table(_) => "table",
+                ShapeKind::Group { .. } => "group",
+                ShapeKind::Media(_) => "media",
+                ShapeKind::Shape if sh.text_box => "text",
+                ShapeKind::Shape | ShapeKind::Connector { .. } => "shape",
+                _ => "other",
+            };
+            let text: String =
+                sh.text.as_ref().map(|t| t.text()).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+            Existing { id: sh.id.0, kind: kind.to_owned(), rect: [x.x, x.y, x.w, x.h], text }
+        })
+        .collect()
+}
+
+/// The slides a whole-presentation request sends: all of them, or at most
+/// [`ai::MAX_REVISE`] starting near the current slide.
+pub fn deck_slides(app: &SlideApp) -> Vec<(usize, SlideSpec)> {
+    let Some(d) = app.session.active() else { return vec![] };
+    let n = d.doc.slides.len();
+    let start = if n <= ai::MAX_REVISE { 0 } else { d.selection.slide.min(n - ai::MAX_REVISE) };
+    (start..n.min(start + ai::MAX_REVISE)).filter_map(|i| slide_spec(d, i).map(|s| (i, s))).collect()
 }
 
 /// Puts `job` on the "Ready to send" card.
@@ -268,7 +336,9 @@ fn send(app: &mut SlideApp, job: Job, ctx: Option<&egui::Context>) {
     let openai = if st.pictures { st.keys.read(Provider::OpenAi).ok().flatten().filter(|k| !k.is_empty()) } else { None };
     // Without an OpenAI key pictures are off, whatever the chip was left at.
     let pictures = openai.is_some();
-    let brief = Brief { request: st.request.trim().to_owned(), slides: st.count, pictures, theme_colors: theme_colors(app) };
+    let size_pt = slide_size(app);
+    let brief = Brief { request: st.request.trim().to_owned(), slides: st.count, pictures, theme_colors: theme_colors(app), size: size_pt };
+    let look = Look { pictures, theme_colors: brief.theme_colors.clone(), size: size_pt };
     let outline: Vec<String> = st.outline.iter().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect();
     let instruction = st.instruction.trim().to_owned();
     let size = ai::picture_size(slide_size(app).0, slide_size(app).1);
@@ -291,11 +361,16 @@ fn send(app: &mut SlideApp, job: Job, ctx: Option<&egui::Context>) {
                 ai::draw_pictures(&*transport, openai.as_ref(), &mut specs, size, note)?;
                 Ok(Done::Slides(specs))
             }),
-            Job::Edit { before, .. } => ai::edit(&*transport, claude.as_ref(), &before, &instruction, pictures, &brief.theme_colors).and_then(|spec| {
+            Job::Edit { before, .. } => ai::edit(&*transport, claude.as_ref(), &before, &instruction, &look).and_then(|spec| {
                 let mut one = [spec];
                 ai::draw_pictures(&*transport, openai.as_ref(), &mut one, size, note)?;
                 let [spec] = one;
                 Ok(Done::Edit(spec))
+            }),
+            Job::Revise { deck } => ai::revise(&*transport, claude.as_ref(), &deck, &instruction, &look).and_then(|changed| {
+                let (indexes, mut specs): (Vec<usize>, Vec<SlideSpec>) = changed.into_iter().unzip();
+                ai::draw_pictures(&*transport, openai.as_ref(), &mut specs, size, note)?;
+                Ok(Done::Revise(indexes.into_iter().zip(specs).collect()))
             }),
         };
         let _ = tx.send(result);
@@ -348,27 +423,52 @@ pub fn poll(app: &mut SlideApp) {
         }
         Ok(Done::Edit(after)) => {
             if let Job::Edit { index, before } = running.job {
-                app.assistant.proposal = Some(Proposal { index, before, after, document: running.document });
+                app.assistant.proposal = Some(Proposal { changes: vec![Change { index, before, after }], whole: false, document: running.document });
+            }
+        }
+        Ok(Done::Revise(changed)) => {
+            if let Job::Revise { deck } = running.job {
+                let changes: Vec<Change> = changed
+                    .into_iter()
+                    .filter_map(|(index, after)| {
+                        deck.iter().find(|(i, _)| *i == index).map(|(_, before)| Change { index, before: before.clone(), after })
+                    })
+                    .collect();
+                if changes.is_empty() {
+                    app.assistant.message = Some("Claude found nothing to change for that request.".into());
+                } else {
+                    app.assistant.proposal = Some(Proposal { changes, whole: true, document: running.document });
+                }
             }
         }
     }
 }
 
-/// Accept on an Edit proposal: the slide takes the new title, body, notes and background.
+/// Accept on an Edit proposal: each slide takes what changed (text left alone keeps its
+/// formatting), plus its new background and items, all in one undo step.
 pub fn accept(app: &mut SlideApp) {
     let Some(p) = app.assistant.proposal.take() else { return };
     if app.session.active().map(|d| d.uid) != Some(p.document) {
         app.assistant.message = Some("That change was for another presentation.".into());
         return;
     }
-    let mut spec = p.after.to_apply(deckcraft_engine::cmd::base64_encode);
-    // An emptied body stays as the person sees it in After.
-    if p.after.body.is_empty() && !p.before.body.is_empty() {
-        spec["body"] = json!("");
-    }
-    match app.run("assistant.apply", json!({"slides": [spec], "replace": p.index})) {
-        Ok(_) => app.assistant.message = Some(format!("Slide {} changed. Undo puts it back.", p.index + 1)),
-        Err(e) => app.assistant.message = Some(format!("The slide could not be changed: {e}")),
+    let changes: Vec<serde_json::Value> = p
+        .changes
+        .iter()
+        .map(|c| {
+            let mut v = c.after.changes_from(&c.before, deckcraft_engine::cmd::base64_encode);
+            v["index"] = json!(c.index);
+            v
+        })
+        .collect();
+    let n = changes.len();
+    let message = match (n, p.changes.first()) {
+        (1, Some(c)) => format!("Slide {} changed. Undo puts it back.", c.index + 1),
+        _ => format!("{n} slides changed. One Undo puts them all back."),
+    };
+    match app.run("assistant.apply", json!({"changes": changes})) {
+        Ok(_) => app.assistant.message = Some(message),
+        Err(e) => app.assistant.message = Some(format!("The change could not be made: {e}")),
     }
 }
 
@@ -383,11 +483,8 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
     let claude = connected(app, Provider::Claude);
     let openai = connected(app, Provider::OpenAi);
-    let status = format!(
-        "Claude · {} · pictures: {}",
-        if claude { "connected" } else { "no key" },
-        if openai { "OpenAI" } else { "off (no OpenAI key)" }
-    );
+    let status =
+        format!("Claude · {} · pictures: {}", if claude { "connected" } else { "no key" }, if openai { "OpenAI" } else { "off (no OpenAI key)" });
     dim(ui, &t, &status);
     ui.add_space(8.0);
     if !claude {
@@ -509,7 +606,9 @@ fn build(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
         if let Some(i) = remove {
             st.outline.remove(i);
         }
-        if st.outline.len() < MAX_SLIDES && ui.add_enabled(!busy, egui::Button::new(RichText::new("+ Add a slide").color(t.accent)).frame(false)).clicked() {
+        if st.outline.len() < MAX_SLIDES
+            && ui.add_enabled(!busy, egui::Button::new(RichText::new("+ Add a slide").color(t.accent)).frame(false)).clicked()
+        {
             st.outline.push(String::new());
         }
         dim(ui, t, "Change any line. The first is the title slide.");
@@ -533,50 +632,96 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
         dim(ui, t, "Open a presentation to change a slide.");
         return;
     };
-    let heading = if before.title.is_empty() { format!("Slide {}", index + 1) } else { format!("Slide {}: {}", index + 1, before.title) };
+    let total = app.session.active().map_or(0, |d| d.doc.slides.len());
+    ui.horizontal_wrapped(|ui| {
+        let st = &mut app.assistant;
+        if chip(ui, t, "This slide", !busy, !st.whole).clicked() {
+            st.whole = false;
+            st.proposal = None;
+        }
+        let whole = chip(ui, t, "Whole presentation", !busy, st.whole);
+        let whole = if total > ai::MAX_REVISE {
+            whole.on_hover_text(format!("Works on {} slides at a time, from the one you are on", ai::MAX_REVISE))
+        } else {
+            whole
+        };
+        if whole.clicked() {
+            st.whole = true;
+            st.proposal = None;
+        }
+    });
+    ui.add_space(6.0);
+    let whole = app.assistant.whole;
+    let heading = if whole {
+        format!("All {total} slides")
+    } else if before.title.is_empty() {
+        format!("Slide {}", index + 1)
+    } else {
+        format!("Slide {}: {}", index + 1, before.title)
+    };
     ui.label(RichText::new(heading).font(theme::bold(13.5)).color(t.text));
     ui.add_space(6.0);
     let st = &mut app.assistant;
-    let field = egui::TextEdit::multiline(&mut st.instruction)
-        .hint_text("What should change? For example: shorter bullets, a question as the title, a dark blue background")
-        .desired_rows(2)
-        .desired_width(f32::INFINITY);
+    let hint = if whole {
+        "What should change across the slides? For example: shorter bullets everywhere, one style of title, add speaker notes"
+    } else {
+        "What should change? For example: add a chart of these numbers, a table comparing the two, a dark blue background"
+    };
+    let field = egui::TextEdit::multiline(&mut st.instruction).hint_text(hint).desired_rows(2).desired_width(f32::INFINITY);
     let r = ui.add_enabled(!busy, field);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "What should change"));
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
-        for quick in ["Shorter bullets", "Simpler words", "Add speaker notes", "A new background"] {
+        let quick: &[&str] = if whole {
+            &["Shorter bullets everywhere", "Simpler words", "Add speaker notes", "One consistent style"]
+        } else {
+            &["Shorter bullets", "Add a chart", "Add a table", "Add a diagram", "A new background"]
+        };
+        for &quick in quick {
             if chip(ui, t, quick, !busy, false).clicked() {
                 st.instruction = quick.to_owned();
             }
         }
         if openai {
             let label = if st.pictures { "Pictures: on" } else { "Pictures: off" };
-            if chip(ui, t, label, !busy, st.pictures).on_hover_text("Allow a picture background, drawn by OpenAI").clicked() {
+            if chip(ui, t, label, !busy, st.pictures).on_hover_text("Allow pictures and picture backgrounds, drawn by OpenAI").clicked() {
                 st.pictures = !st.pictures;
             }
         }
     });
     ui.add_space(8.0);
-    let ready = !busy && !st.instruction.trim().is_empty() && !before.title.is_empty();
-    if before.title.is_empty() {
-        dim(ui, t, "This slide has no title placeholder to change.");
-    }
-    if st.proposal.is_none() && primary(ui, t, "Suggest a change", ready).clicked() {
-        plan(app, Job::Edit { index, before });
+    let ready = !busy && !st.instruction.trim().is_empty();
+    let label = if whole { "Suggest changes" } else { "Suggest a change" };
+    if st.proposal.is_none() && primary(ui, t, label, ready).clicked() {
+        let job = if whole { Job::Revise { deck: deck_slides(app) } } else { Job::Edit { index, before } };
+        plan(app, job);
         return;
     }
     let Some(p) = app.assistant.proposal.clone() else { return };
     let (mut yes, mut again, mut no) = (false, false, false);
     card(ui, t, |ui| {
-        side(ui, t, "Before", &p.before, false);
-        ui.add_space(6.0);
-        ui.separator();
-        ui.add_space(6.0);
-        side(ui, t, "After", &p.after, true);
+        if p.whole {
+            let n = p.changes.len();
+            ui.label(
+                RichText::new(if n == 1 { "1 slide changes".to_owned() } else { format!("{n} slides change") }).font(theme::bold(13.5)).color(t.text),
+            );
+            ui.add_space(4.0);
+        }
+        for (k, c) in p.changes.iter().enumerate() {
+            if k > 0 {
+                ui.add_space(6.0);
+                ui.separator();
+            }
+            if p.whole {
+                ui.label(RichText::new(format!("Slide {}", c.index + 1)).font(theme::bold(12.5)).color(t.accent));
+            }
+            side(ui, t, "Before", &c.before, false);
+            ui.add_space(6.0);
+            side(ui, t, "After", &c.after, true);
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            yes = primary(ui, t, "Accept", true).clicked();
+            yes = primary(ui, t, if p.changes.len() > 1 { "Accept all" } else { "Accept" }, true).clicked();
             again = secondary(ui, t, "Try again", !busy).clicked();
             no = secondary(ui, t, "Reject", true).clicked();
         });
@@ -585,7 +730,11 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
         accept(app);
     } else if again {
         app.assistant.proposal = None;
-        plan(app, Job::Edit { index: p.index, before: p.before });
+        let job = match p.changes.into_iter().next() {
+            Some(c) if !p.whole => Job::Edit { index: c.index, before: c.before },
+            _ => Job::Revise { deck: deck_slides(app) },
+        };
+        plan(app, job);
     } else if no {
         app.assistant.proposal = None;
     }
@@ -618,6 +767,16 @@ fn side(ui: &mut Ui, t: &Tokens, heading: &str, s: &SlideSpec, after: bool) {
     if !s.notes.is_empty() {
         ui.label(RichText::new(format!("Notes: {}", s.notes)).font(theme::font(11.5)).color(t.text_dim));
     }
+    if after {
+        for item in &s.items {
+            ui.add(egui::Label::new(RichText::new(format!("Adds {}", item.label())).font(theme::font(11.5)).color(t.text)).wrap());
+        }
+        if !s.remove.is_empty() {
+            let n = s.remove.len();
+            let text = if n == 1 { "Removes 1 item from the slide".to_owned() } else { format!("Removes {n} items from the slide") };
+            ui.label(RichText::new(text).font(theme::font(11.5)).color(t.text));
+        }
+    }
 }
 
 fn swatch(bg: &Option<Background>) -> Option<Color32> {
@@ -646,7 +805,17 @@ fn ready_text(app: &SlideApp, job: &Job) -> String {
         }
         Job::Edit { index, .. } => {
             let pictures = if st.pictures { " If it asks for a picture, OpenAI draws it." } else { "" };
-            format!("Slide {}'s title, bullets and notes go to Claude with what you asked.{pictures}", index + 1)
+            format!("Slide {}'s text, notes and a list of what else is on it go to Claude with what you asked.{pictures}", index + 1)
+        }
+        Job::Revise { deck } => {
+            let pictures = if st.pictures { " If it asks for pictures, OpenAI draws them." } else { "" };
+            let which = match (deck.first(), deck.last()) {
+                (Some((a, _)), Some((b, _))) if deck.len() < app.session.active().map_or(0, |d| d.doc.slides.len()) => {
+                    format!("Slides {} to {}", a + 1, b + 1)
+                }
+                _ => format!("All {} slides", deck.len()),
+            };
+            format!("{which}' text and notes go to Claude with what you asked. You see every change before it is made.{pictures}")
         }
     }
 }
@@ -678,7 +847,10 @@ fn progress(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
         Job::Outline => "Planning the outline…".to_owned(),
         Job::Slides if of > 0 => format!("Drawing picture {} of {of}…", (done + 1).min(of)),
         Job::Slides => format!("Writing {} slides…", app.assistant.outline.iter().filter(|l| !l.trim().is_empty()).count()),
+        Job::Edit { index, .. } if of > 0 => format!("Drawing picture {} of {of} for slide {}…", (done + 1).min(of), index + 1),
         Job::Edit { index, .. } => format!("Changing slide {}…", index + 1),
+        Job::Revise { .. } if of > 0 => format!("Drawing picture {} of {of}…", (done + 1).min(of)),
+        Job::Revise { deck } => format!("Reading {} slides…", deck.len()),
     };
     let mut halt = false;
     card(ui, t, |ui| {
@@ -781,7 +953,8 @@ pub fn key_row(app: &mut SlideApp, ui: &mut Ui, provider: Provider) {
                 save_key(app, provider);
             }
             let name = format!("{} API key", provider.label());
-            let r = ui.add(egui::TextEdit::singleline(&mut app.assistant.typed[slot(provider)]).password(true).hint_text("Paste key").desired_width(150.0));
+            let r = ui
+                .add(egui::TextEdit::singleline(&mut app.assistant.typed[slot(provider)]).password(true).hint_text("Paste key").desired_width(150.0));
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 save_key(app, provider);
@@ -821,10 +994,17 @@ pub fn show_samples(app: &mut SlideApp, view: &str) {
             body: before.body.clone(),
             notes: before.notes.clone(),
             background: Some(Background::Color("#0B1F3A".into())),
+            items: vec![Item::Chart {
+                rect: [480.0, 140.0, 420.0, 300.0],
+                kind: "column".into(),
+                title: "Sightings by month".into(),
+                categories: vec!["Oct".into(), "Nov".into(), "Dec".into()],
+                series: vec![("Nights".into(), vec![4.0, 7.0, 9.0])],
+            }],
             ..SlideSpec::default()
         };
         let document = app.session.active().map_or(0, |d| d.uid);
-        app.assistant.proposal = Some(Proposal { index, before, after, document });
+        app.assistant.proposal = Some(Proposal { changes: vec![Change { index, before, after }], whole: false, document });
     }
 }
 

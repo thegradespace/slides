@@ -72,7 +72,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Never the real keychain in a screenshot: a made-up Claude key in memory, no OpenAI key.
     if !view.as_deref().is_some_and(|v| v.starts_with("assistant")) {
         let keys = deckcraft_ui_egui::assistant::MemoryKeys::default();
-        let _ = deckcraft_assistant::KeyStore::store(&keys, deckcraft_assistant::Provider::Claude, &deckcraft_assistant::Secret::new("sample-key-not-real-4f2a"));
+        let _ = deckcraft_assistant::KeyStore::store(
+            &keys,
+            deckcraft_assistant::Provider::Claude,
+            &deckcraft_assistant::Secret::new("sample-key-not-real-4f2a"),
+        );
         app.assistant.keys = std::sync::Arc::new(keys);
         app.assistant.endings = None;
     }
