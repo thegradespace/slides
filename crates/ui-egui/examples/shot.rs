@@ -52,6 +52,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("icons") => return icon_sheet(&out, dark),
         Some(v) if v == "show" || v.starts_with("show:") => {}
+        // `assistant`, `assistant:ready` or `assistant:edit`: the Assistant pane with sample
+        // state, made-up keys in memory, nothing sent.
+        Some(v) if v == "assistant" || v.starts_with("assistant:") => {
+            let _ = app.run("slide.go", serde_json::json!({"index": 1}));
+            deckcraft_ui_egui::assistant::show_samples(&mut app, v.split_once(':').map_or("", |(_, s)| s));
+            app.ui.pane = Some("assistant".into());
+        }
         Some(id) => {
             // `preferences:editing` opens Options on its Editing page.
             let (id, page) = id.split_once(':').unwrap_or((id, ""));
@@ -61,6 +68,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         None => {}
+    }
+    // Never the real keychain in a screenshot: a made-up Claude key in memory, no OpenAI key.
+    if !view.as_deref().is_some_and(|v| v.starts_with("assistant")) {
+        let keys = deckcraft_ui_egui::assistant::MemoryKeys::default();
+        let _ = deckcraft_assistant::KeyStore::store(&keys, deckcraft_assistant::Provider::Claude, &deckcraft_assistant::Secret::new("sample-key-not-real-4f2a"));
+        app.assistant.keys = std::sync::Arc::new(keys);
+        app.assistant.endings = None;
     }
     // The framework runtime, as the app's window and the UI tests install it: without it the shot
     // is drawn in egui's own colours, not the app's theme.

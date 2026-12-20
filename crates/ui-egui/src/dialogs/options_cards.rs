@@ -32,6 +32,8 @@ enum Control {
     SmartQuotes,
     AutoCorrect,
     AutoCorrectOptions,
+    ClaudeKey,
+    OpenAiKey,
 }
 
 /// One setting: its label, a help line, extra search words.
@@ -145,6 +147,32 @@ pub(super) const PAGES: &[Page] = &[
             },
         ],
     },
+    Page {
+        id: "assistant",
+        title: "Assistant",
+        icon: Icon::Assistant,
+        description: "Your own keys for the Assistant. They stay in this computer's keychain and go only to the service they belong to.",
+        groups: &[
+            Group {
+                title: "Writing slides",
+                rows: &[Row {
+                    control: Control::ClaudeKey,
+                    label: "Claude API key",
+                    help: Some("Writes outlines, slides and changes. Make a key under API keys in the Claude Console; use is billed there."),
+                    keywords: "ai anthropic claude key assistant",
+                }],
+            },
+            Group {
+                title: "Picture backgrounds",
+                rows: &[Row {
+                    control: Control::OpenAiKey,
+                    label: "OpenAI API key",
+                    help: Some("Optional. Draws picture backgrounds. Make a key on OpenAI's API platform; use is billed there."),
+                    keywords: "ai openai images pictures key assistant",
+                }],
+            },
+        ],
+    },
 ];
 
 /// The widest the page's cards grow.
@@ -253,7 +281,7 @@ fn show_page(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, page: &Page, searc
         ui.label(egui::RichText::new(page.title).font(theme::bold(20.0)).color(t.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // Reset under a search would reset rows the search hides, so it waits for the full page.
-            if !searching {
+            if !searching && page.id != "assistant" {
                 let reset = ui
                     .add(egui::Label::new(egui::RichText::new("Reset this page").font(theme::font(13.0)).color(t.accent)).sense(Sense::click()))
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -381,6 +409,8 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
                 let _ = r.labelled_by(id);
             }
         }
+        Control::ClaudeKey => crate::assistant::key_row(app, &mut c, deckcraft_assistant::Provider::Claude),
+        Control::OpenAiKey => crate::assistant::key_row(app, &mut c, deckcraft_assistant::Provider::OpenAi),
         Control::Author => {
             let r = c.add(egui::TextEdit::singleline(&mut app.session.prefs.author).desired_width(220.0));
             if let Some(id) = label_id {

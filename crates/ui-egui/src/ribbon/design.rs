@@ -157,6 +157,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
     });
     group(ui, |ui| {
         big(app, ui, Icon::DesignIdeas, "Design\nIdeas", "view.pane", json!({"pane": "designer"}));
+        big(app, ui, Icon::Assistant, "Assistant", "view.pane", json!({"pane": "assistant"}));
     });
 }
 

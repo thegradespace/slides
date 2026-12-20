@@ -31,6 +31,7 @@ Phosphor Icons duotone 2.1.1, MIT, adapted; our own drawings on the same 256 gri
 | `apply-to-all` | `checks` | Phosphor Icons (MIT), adapted |
 | `arrange` | `stack-simple` | Phosphor Icons (MIT), adapted |
 | `artistic-effects` | `paint-brush-broad` | Phosphor Icons (MIT), adapted |
+| `assistant` | `robot` | Phosphor Icons (MIT), adapted |
 | `audio` | `speaker-high` | Phosphor Icons (MIT), adapted |
 | `back-circle` | `arrow-circle-left` | Phosphor Icons (MIT), adapted |
 | `background-styles` | `gradient` | Phosphor Icons (MIT), adapted |
@@ -255,4 +256,4 @@ Phosphor Icons duotone 2.1.1, MIT, adapted; our own drawings on the same 256 gri
 | `zoom-in` | `magnifying-glass-plus` | Phosphor Icons (MIT), adapted |
 | `zoom-out` | `magnifying-glass-minus` | Phosphor Icons (MIT), adapted |
 
-236 from Phosphor, 12 drawn here, 0 kept in code.
+237 from Phosphor, 12 drawn here, 0 kept in code.

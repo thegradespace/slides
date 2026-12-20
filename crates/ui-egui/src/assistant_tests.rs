@@ -1,0 +1,209 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::sync::Arc;
+
+use deckcraft_assistant::{Error, KeyStore, Prompt, Provider, Secret, Transport};
+use deckcraft_engine::Session;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use serde_json::json;
+
+use crate::assistant::{self, Job, MemoryKeys, Tab};
+use crate::{Services, SlideApp};
+
+/// Answers like Claude would, by what the prompt asks for, and draws a tiny picture.
+struct Fake;
+
+impl Transport for Fake {
+    fn send(&self, _: Provider, _: &Secret, p: &Prompt) -> Result<String, Error> {
+        if p.user.contains("Plan a presentation") {
+            Ok("<outline>\nThe northern lights\nThe Sun sends particles\nEarth steers them\n</outline>".into())
+        } else if p.user.contains("<instruction>") {
+            Ok(r##"<slides>{"slides": [{"title": "Where do the particles come from?", "body": ["Solar wind"], "background": {"color": "#0B1F3A"}}]}</slides>"##.into())
+        } else {
+            Ok(r##"<slides>{"slides": [
+              {"layout": "title", "title": "The northern lights", "body": ["Why the sky glows"]},
+              {"layout": "titleAndContent", "title": "The Sun sends particles", "body": ["Solar wind"], "notes": "Say it slowly.",
+               "background": {"picture": "Aurora over a forest"}},
+              {"layout": "titleAndContent", "title": "Earth steers them", "body": ["Magnetic field"], "background": {"color": "#0B1F3A"}}
+            ]}</slides>"##
+                .into())
+        }
+    }
+    fn picture(&self, _: &Secret, _: &str, _: u32, _: u32) -> Result<Vec<u8>, Error> {
+        Ok(deckcraft_render::Image { width: 2, height: 2, pixels: [20, 80, 40, 255].repeat(4) }.to_png())
+    }
+}
+
+fn app(claude: bool, openai: bool) -> SlideApp {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"title": "Keep me", "body": "First point"})).unwrap();
+    s.execute("slide.go", &json!({"index": 1})).unwrap();
+    let mut app = SlideApp::new(s, Services::default());
+    let keys = MemoryKeys::default();
+    if claude {
+        keys.store(Provider::Claude, &Secret::new("sk-test-claude-0000000001")).unwrap();
+    }
+    if openai {
+        keys.store(Provider::OpenAi, &Secret::new("sk-test-openai-0000000002")).unwrap();
+    }
+    app.assistant.keys = Arc::new(keys);
+    app.assistant.transport = Arc::new(Fake);
+    app.ui.pane = Some("assistant".into());
+    app
+}
+
+/// Polls until the request's answer has been taken.
+fn settle(app: &mut SlideApp) {
+    for _ in 0..500 {
+        assistant::poll(app);
+        if app.assistant.running.is_none() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the request never finished");
+}
+
+fn slides(app: &SlideApp) -> usize {
+    app.session.active().unwrap().doc.slides.len()
+}
+
+fn undo_len(app: &SlideApp) -> usize {
+    app.session.active().unwrap().history.undo.len()
+}
+
+#[test]
+fn an_outline_then_slides_are_one_undo_step_after_the_current_slide() {
+    let mut app = app(true, true);
+    app.assistant.request = "A talk on the northern lights".into();
+    app.assistant.count = 3;
+    app.assistant.pictures = true;
+    assistant::plan(&mut app, Job::Outline);
+    assert_eq!(app.assistant.sent, 0, "nothing goes before Send");
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    assert_eq!(app.assistant.outline, ["The northern lights", "The Sun sends particles", "Earth steers them"]);
+
+    let (before, undo) = (slides(&app), undo_len(&app));
+    assistant::plan(&mut app, Job::Slides);
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    assert_eq!(app.assistant.error, None);
+    let st = app.session.active().unwrap();
+    assert_eq!(st.doc.slides.len(), before + 3);
+    assert_eq!(undo_len(&app), undo + 1, "one undo step");
+    assert!(st.doc.slides[3].notes_text().contains("Say it slowly"));
+    assert!(
+        matches!(st.doc.slides[3].background, Some(deckcraft_model::Background::Fill { fill: deckcraft_model::Fill::Picture(_) })),
+        "the drawn picture"
+    );
+    assert_eq!(st.selection.slide, 2, "it goes to the first new slide, after the one it was on");
+    assert!(app.assistant.outline.is_empty());
+    app.run("edit.undo", json!({})).unwrap();
+    assert_eq!(slides(&app), before);
+}
+
+#[test]
+fn without_an_openai_key_no_picture_is_asked_for() {
+    let mut app = app(true, false);
+    app.assistant.pictures = true; // left on from before the key was removed
+    app.assistant.outline = vec!["A".into(), "B".into(), "C".into()];
+    assistant::plan(&mut app, Job::Slides);
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    // With no key, pictures are off: the slides come without the picture asked for.
+    assert_eq!(app.assistant.error, None);
+    let st = app.session.active().unwrap();
+    assert_eq!(st.doc.slides.len(), 5);
+    assert!(!matches!(st.doc.slides[3].background, Some(deckcraft_model::Background::Fill { fill: deckcraft_model::Fill::Picture(_) })));
+}
+
+#[test]
+fn an_answer_for_another_presentation_changes_nothing() {
+    let mut app = app(true, false);
+    app.assistant.outline = vec!["A".into(), "B".into(), "C".into()];
+    assistant::plan(&mut app, Job::Slides);
+    assistant::confirm(&mut app, None);
+    let first = app.session.active().unwrap().uid;
+    app.run("file.new", json!({})).unwrap();
+    let fresh = slides(&app);
+    settle(&mut app);
+    assert_eq!(slides(&app), fresh, "the new presentation is untouched");
+    let original = app.session.documents().iter().find(|d| d.uid == first).unwrap();
+    assert_eq!(original.doc.slides.len(), 2, "and so is the one the request came from");
+    assert!(app.assistant.message.as_deref().unwrap().contains("another presentation"));
+}
+
+#[test]
+fn an_edit_is_shown_then_accepted_in_place() {
+    let mut app = app(true, false);
+    let (index, before) = assistant::current_slide(&app).unwrap();
+    assert_eq!((index, before.title.as_str(), before.body.as_slice()), (1, "Keep me", ["First point".to_owned()].as_slice()));
+    app.assistant.instruction = "Make the title a question".into();
+    assistant::plan(&mut app, Job::Edit { index, before });
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    let p = app.assistant.proposal.clone().expect("a proposal");
+    assert_eq!(p.after.title, "Where do the particles come from?");
+    assert_eq!(assistant::current_slide(&app).unwrap().1.title, "Keep me", "nothing changes before Accept");
+    let undo = undo_len(&app);
+    assistant::accept(&mut app);
+    assert_eq!(assistant::current_slide(&app).unwrap().1.title, "Where do the particles come from?");
+    assert_eq!(slides(&app), 2, "the slide is changed, not added");
+    assert_eq!(undo_len(&app), undo + 1);
+}
+
+fn harness(app: SlideApp) -> Harness<'static, SlideApp> {
+    let mut h = Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn without_a_claude_key_the_pane_points_to_options() {
+    let mut h = harness(app(false, false));
+    h.get_by_label("Open Options › Assistant").click();
+    h.run_steps(3);
+    let d = h.state().dialog.as_ref().expect("Options opened");
+    assert_eq!((d.id.as_str(), d.fields.get("page").map(String::as_str)), ("preferences", Some("assistant")));
+    assert!(h.query_by_label("Claude API key").is_some(), "the Claude key field is on the page");
+}
+
+#[test]
+fn the_pane_asks_before_sending_then_shows_the_outline() {
+    let mut h = harness(app(true, false));
+    h.state_mut().assistant.request = "A talk on the northern lights".into();
+    h.run_steps(2);
+    h.get_by_label("Plan the outline").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Your request goes to Claude").is_some(), "the Ready to send card says where it goes");
+    assert_eq!(h.state().assistant.sent, 0);
+    h.get_by_label("Send").click();
+    h.run_steps(1);
+    settle(h.state_mut());
+    h.run_steps(2);
+    assert_eq!(h.state().assistant.sent, 1);
+    assert!(h.query_by_label("Make 3 slides").is_some());
+    assert!(h.query_by_label("Pictures: off").is_some());
+}
+
+#[test]
+fn a_key_saved_in_options_is_kept_and_shown_by_its_ending() {
+    let mut app = app(false, false);
+    app.assistant.tab = Tab::Build;
+    app.assistant.typed[0] = "  sk-ant-test-key-abcd  ".into();
+    assistant::save_key(&mut app, Provider::Claude);
+    assert!(app.assistant.typed[0].is_empty(), "what was typed is forgotten");
+    assert_eq!(app.assistant.keys.read(Provider::Claude).unwrap().unwrap().expose(), "sk-ant-test-key-abcd");
+    assert!(assistant::connected(&mut app, Provider::Claude));
+    assert_eq!(app.assistant.endings.as_ref().unwrap()[0].as_deref(), Some("abcd"));
+    assistant::remove_key(&mut app, Provider::Claude);
+    assert!(!assistant::connected(&mut app, Provider::Claude));
+}

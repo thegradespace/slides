@@ -27,6 +27,7 @@ pub(super) static SVG_ICONS: &[(&str, &[u8])] = &[
     ("slides.apply-to-all", include_bytes!("../../icons/apply-to-all.svg")),
     ("slides.arrange", include_bytes!("../../icons/arrange.svg")),
     ("slides.artistic-effects", include_bytes!("../../icons/artistic-effects.svg")),
+    ("slides.assistant", include_bytes!("../../icons/assistant.svg")),
     ("slides.audio", include_bytes!("../../icons/audio.svg")),
     ("slides.back-circle", include_bytes!("../../icons/back-circle.svg")),
     ("slides.background-styles", include_bytes!("../../icons/background-styles.svg")),

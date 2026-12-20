@@ -22,6 +22,7 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     ..craft_update::suite::DECKCRAFT
 };
 
+pub mod assistant;
 pub mod backstage;
 pub mod brand;
 pub mod canvas;
@@ -122,7 +123,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
     ("view.zoom", "Set Zoom", None, "{percent}"),
     ("view.zoomDialog", "Zoom…", None, "{}"),
     ("view.fit", "Fit to Window", None, "{}"),
-    ("view.pane", "Task Pane", None, "{pane: format|animation|selection|comments|designer|background|smartart|null}"),
+    ("view.pane", "Task Pane", None, "{pane: format|animation|selection|comments|designer|assistant|background|smartart|null}"),
     ("review.thesaurusPane", "Thesaurus", Some("Shift+F7"), "{word?}: open the Thesaurus pane on the selected word"),
     ("view.tab", "Ribbon Tab", None, "{tab}"),
     ("view.collapseRibbon", "Collapse the Ribbon", Some("Cmd+F1"), "{}"),
@@ -245,6 +246,8 @@ pub struct SlideApp {
     /// Spelling squiggles, checked on a worker thread.
     pub squiggles: squiggles::Squiggles,
     pub dialog: Option<dialogs::Dialog>,
+    /// The Assistant pane: Build and Edit with Claude, pictures from OpenAI.
+    pub assistant: assistant::AssistantPane,
     /// The word looked up in the Thesaurus pane.
     pub thesaurus_query: String,
     pub show: Option<show::Show>,
@@ -507,6 +510,8 @@ mod slide_size_tests;
 mod split_button_tests;
 #[cfg(test)]
 mod texture_limit_tests;
+#[cfg(test)]
+mod assistant_tests;
 #[cfg(test)]
 mod ui_soak_tests;
 #[cfg(test)]

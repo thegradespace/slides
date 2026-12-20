@@ -2260,6 +2260,7 @@ dependencies = [
  "craft-update",
  "craft-window",
  "deckcraft-anim",
+ "deckcraft-assistant",
  "deckcraft-color",
  "deckcraft-engine",
  "deckcraft-fonts",
