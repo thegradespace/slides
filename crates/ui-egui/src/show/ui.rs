@@ -64,6 +64,7 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     };
     let now = ctx.input(|i| i.time);
     let Some(mut show) = app.show.take() else { return };
+    swap_step(app, &ctx, &mut show);
     if !viewport_visible(&ctx) {
         // A forced hidden paint (for example a pending screenshot) draws the current frame;
         // the show clocks are advanced by logic, not by this draw, so it must not advance them a
@@ -827,6 +828,9 @@ fn finish(app: &mut SlideApp, mut show: Show, f: &Fr, keep: bool) {
         if !show.reading {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
+        if let Some(back) = show.place.as_ref().and_then(|p| p.back_to) {
+            app.window_back = Some((back, ctx.cumulative_frame_nr()));
+        }
         if show.rehearse {
             if let Some((_, tl)) = &show.timeline {
                 let _ = tl;
@@ -839,5 +843,63 @@ fn finish(app: &mut SlideApp, mut show: Show, f: &Fr, keep: bool) {
         }
         let last = show.state.slide;
         let _ = app.run("slide.go", json!({"index": last}));
+    }
+}
+
+/// Presenter View's Swap screens: the slides leave full screen, move to Presenter View's screen
+/// and fill it, and Presenter View opens again on the screen the slides left.
+pub(crate) fn request_swap(ctx: &egui::Context, show: &mut Show) {
+    if show.swap == super::Swap::Idle && show.place.as_ref().is_some_and(|p| p.presenter.is_some()) {
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Fullscreen(false));
+        show.swap = super::Swap::Leaving(ctx.cumulative_frame_nr());
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+}
+
+/// Frames a swap waits for the window to come out of full screen before moving it anyway
+/// (the Mac animates leaving full screen).
+const SWAP_WAIT_FRAMES: u64 = 90;
+
+fn swap_step(app: &SlideApp, ctx: &egui::Context, show: &mut Show) {
+    match show.swap {
+        super::Swap::Idle => {}
+        super::Swap::Leaving(since) => {
+            let still = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
+            if still && ctx.cumulative_frame_nr() < since + SWAP_WAIT_FRAMES {
+                ctx.request_repaint();
+                return;
+            }
+            if let Some(p) = show.place.as_mut()
+                && let Some(other) = p.presenter
+            {
+                p.presenter = Some(p.audience);
+                p.audience = other;
+                if let Some(screens) = app.services.screens.as_ref() {
+                    screens.move_window(other.min + super::INSET);
+                }
+            }
+            show.presenter_gen = show.presenter_gen.wrapping_add(1);
+            show.swap = super::Swap::Entering;
+            ctx.request_repaint();
+        }
+        super::Swap::Entering => {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            show.swap = super::Swap::Idle;
+        }
+    }
+}
+
+/// After a show that moved the main window: once it has left full screen, put it back where it
+/// was (or after a few seconds, whatever full screen says).
+pub(crate) fn settle_window(app: &mut SlideApp, ctx: &egui::Context) {
+    let Some((to, since)) = app.window_back else { return };
+    let still = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
+    if still && ctx.cumulative_frame_nr() < since + SWAP_WAIT_FRAMES {
+        ctx.request_repaint();
+        return;
+    }
+    app.window_back = None;
+    if let Some(screens) = app.services.screens.as_ref() {
+        screens.move_window(to);
     }
 }

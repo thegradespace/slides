@@ -425,6 +425,11 @@ fn main() -> eframe::Result {
             if let Some(window) = cc.winit_window().cloned() {
                 app.services.displays = Some(Box::new(move || display_count(&window)));
             }
+            // On the Mac and Windows the show also picks its screen (Slide Show › Monitor).
+            #[cfg(any(target_os = "macos", windows))]
+            if let Some(window) = cc.winit_window().cloned() {
+                app.services.screens = Some(Box::new(screens::WinitScreens(window)));
+            }
             load_prefs(&mut app);
             // Gradespace Slides: no update check at start. Help > Check for Updates… is answered
             // locally (`updates_ui::gradespace_check`): upstream's releases would replace this program.
@@ -712,5 +717,43 @@ mod refusal_dialog_tests {
         assert!(!refusal_dialog(BuildFlavor::NightlyV1, true, true), "macOS has no run loop yet: the modal would hang");
         assert!(!refusal_dialog(BuildFlavor::NightlyV1, false, false), "a headless session has no box");
         assert!(!refusal_dialog(BuildFlavor::Stable, true, false), "only a nightly refusal explains itself in a box");
+    }
+}
+
+/// The connected screens as winit lists them, in the desktop's logical coordinates: on the Mac
+/// these are points shared by every screen, so a window moves by the screen's own origin.
+#[cfg(any(target_os = "macos", windows))]
+mod screens {
+    use deckcraft_ui_egui::{Screen, Screens};
+
+    pub struct WinitScreens(pub std::sync::Arc<winit::window::Window>);
+
+    impl Screens for WinitScreens {
+        fn list(&self) -> Vec<Screen> {
+            let here = self.0.current_monitor();
+            let mut out: Vec<Screen> = Vec::new();
+            for (i, m) in self.0.available_monitors().enumerate() {
+                let scale = m.scale_factor();
+                let at = m.position().to_logical::<f64>(scale);
+                let size = m.size().to_logical::<f64>(scale);
+                let rect = egui::Rect::from_min_size(egui::pos2(at.x as f32, at.y as f32), egui::vec2(size.width as f32, size.height as f32));
+                let mut name = m.name().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("Screen {}", i + 1));
+                // Two screens of the same model would read alike.
+                if out.iter().any(|s| s.name == name) {
+                    name = format!("{name} ({})", i + 1);
+                }
+                out.push(Screen { name, rect, here: here.as_ref() == Some(&m) });
+            }
+            out
+        }
+
+        fn origin(&self) -> Option<egui::Pos2> {
+            let at = self.0.outer_position().ok()?.to_logical::<f64>(self.0.scale_factor());
+            Some(egui::pos2(at.x as f32, at.y as f32))
+        }
+
+        fn move_window(&self, to: egui::Pos2) {
+            self.0.set_outer_position(winit::dpi::LogicalPosition::new(f64::from(to.x), f64::from(to.y)));
+        }
     }
 }

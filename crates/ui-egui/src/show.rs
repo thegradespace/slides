@@ -29,6 +29,7 @@ use presenter::{NOTES_MAX, NOTES_MIN, NOTES_STEP, format_elapsed, presenter_note
 #[cfg(test)]
 use render::{below_playing_video, next_rect, render_frame, start_prefetch};
 use render::{render_backdrop, render_threads};
+pub(crate) use ui::settle_window;
 #[cfg(test)]
 use ui::transition_layers;
 pub use ui::ui;
@@ -43,6 +44,12 @@ pub struct Show {
     pub state: ShowState,
     pub reading: bool,
     pub presenter: bool,
+    /// Where the slides and Presenter View go, when the host knows its screens.
+    pub place: Option<Placement>,
+    /// Presenter View's Swap screens, part way through (see [`Swap`]).
+    pub swap: Swap,
+    /// Bumped by each swap: Presenter View opens as a new window on its new screen.
+    pub presenter_gen: u32,
     /// Preview from the Transitions/Animations tab: exits after the current slide.
     pub preview_only: bool,
     /// Play every step automatically (animation preview).
@@ -256,6 +263,9 @@ impl Show {
             blank: None,
             grid: false,
             presenter_grid: false,
+            place: None,
+            swap: Swap::Idle,
+            presenter_gen: 0,
             zoom_arm: false,
             zoom: None,
             thumbs: vec![],
@@ -632,3 +642,44 @@ fn show_fills_screen(reading: bool, show_type: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+/// Which screen the slides fill and which Presenter View opens on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placement {
+    /// The screen the slides go full screen on.
+    pub audience: egui::Rect,
+    /// The screen Presenter View opens on, when it is on.
+    pub presenter: Option<egui::Rect>,
+    /// Where the main window was before the show moved it, to put it back afterwards.
+    pub back_to: Option<egui::Pos2>,
+}
+
+/// Swap screens: the main window leaves full screen, moves to the other screen, and fills it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swap {
+    Idle,
+    /// Full screen was turned off on this frame number; waiting for the window to come out of it.
+    Leaving(u64),
+    /// Moved; full screen goes on at the next frame.
+    Entering,
+}
+
+/// How far a moved window sits inside its new screen, so the system puts it on that screen.
+pub const INSET: egui::Vec2 = egui::vec2(60.0, 60.0);
+
+/// Chooses the screens for a show. `wanted` is Slide Show › Monitor (empty for Automatic).
+/// With Presenter View and two or more screens, the slides go on the wanted screen, or else on
+/// the first screen the window is not on, and Presenter View on the window's screen (or the next
+/// one, when the slides take that). `None` when there is nothing to move.
+pub fn place(screens: &[crate::services::Screen], wanted: &str, presenter: bool) -> Option<Placement> {
+    let here = screens.iter().find(|s| s.here).or(screens.first())?;
+    let named = (!wanted.is_empty()).then(|| screens.iter().find(|s| s.name == wanted)).flatten();
+    let audience = match named {
+        Some(s) => s,
+        None if presenter && screens.len() >= 2 => screens.iter().find(|s| !s.here)?,
+        None => return None,
+    };
+    let presenter =
+        presenter.then(|| if audience.rect == here.rect { screens.iter().find(|s| s.rect != audience.rect) } else { Some(here) }).flatten();
+    Some(Placement { audience: audience.rect, presenter: presenter.map(|s| s.rect), back_to: None })
+}

@@ -17,6 +17,7 @@ pub(super) fn slide_show(app: &mut SlideApp, ui: &mut Ui) {
         }
         big(app, ui, Icon::CustomShow, "Custom\nShow", "app.dialog", json!({"id": "customShow"}));
     });
+    monitor(app, ui);
     group(ui, |ui| {
         big(app, ui, Icon::SetUpShow, "Set Up\nSlide Show", "app.dialog", json!({"id": "setupShow"}));
         let hidden = app.session.active().and_then(|d| d.current_slide().map(|s| s.hidden)).unwrap_or(false);
@@ -74,5 +75,30 @@ pub(super) fn record(app: &mut SlideApp, ui: &mut Ui) {
         if big_button(ui, Icon::Help, "Learn\nMore", true).clicked() {
             app.open_url(deckcraft_engine::links::APP_PAGE);
         }
+    });
+}
+
+/// Slide Show › Monitor: which screen the slides fill. Shown when the app can see its screens.
+fn monitor(app: &mut SlideApp, ui: &mut Ui) {
+    let Some(screens) = app.services.screens.as_ref().map(|s| s.list()) else { return };
+    group(ui, |ui| {
+        rows(ui, |ui| {
+            ui.label("Monitor");
+            let shown = if app.ui.show_monitor.is_empty() || !screens.iter().any(|s| s.name == app.ui.show_monitor) {
+                "Automatic".to_owned()
+            } else {
+                app.ui.show_monitor.clone()
+            };
+            egui::ComboBox::from_id_salt("show_monitor").selected_text(shown).width(170.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.ui.show_monitor, String::new(), "Automatic")
+                    .on_hover_text("With two screens, the slides go on the one Slides is not on, and Presenter View stays with you.");
+                for s in &screens {
+                    let label = if s.here { format!("{} (this screen)", s.name) } else { s.name.clone() };
+                    ui.selectable_value(&mut app.ui.show_monitor, s.name.clone(), label);
+                }
+            });
+            let count = screens.len();
+            ui.label(egui::RichText::new(if count == 1 { "1 screen connected".to_owned() } else { format!("{count} screens connected") }).small());
+        });
     });
 }

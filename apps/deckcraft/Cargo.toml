@@ -45,5 +45,10 @@ winsafe = { version = "0.0.29", features = ["user", "shell"] }
 # our workspace forbids) behind a safe API. Pinned exactly: review the diff before bumping.
 fmv-macos-events = "=0.1.0"
 
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# The connected screens and where the window sits among them, for Slide Show's Monitor choice.
+# The same winit eframe runs on.
+winit = { version = "0.30", default-features = false }
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["x11"] }

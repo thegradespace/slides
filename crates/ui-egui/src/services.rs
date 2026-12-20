@@ -73,7 +73,30 @@ pub struct Services {
     pub audio_out: Option<Box<dyn deckcraft_media::AudioOut>>,
     /// How many displays are connected, when the host can tell: Presenter View needs a second.
     pub displays: Option<Box<dyn FnMut() -> Option<usize>>>,
+    /// The connected screens, and a way to move the main window between them, when the host can
+    /// (the Mac and Windows apps). The slide show uses it to go full screen on the screen chosen
+    /// under Slide Show › Monitor and to put Presenter View on another.
+    pub screens: Option<Box<dyn Screens>>,
     /// Work that must finish on a clean quit. `eframe::App::on_exit` takes and runs it once: on
     /// macOS ⌘Q ends the process inside AppKit's terminate, so nothing after `run_native` runs.
     pub at_exit: Option<Box<dyn FnOnce()>>,
+}
+
+/// One connected screen, in the desktop's own coordinates (points on the Mac).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Screen {
+    pub name: String,
+    pub rect: egui::Rect,
+    /// The main window is on this screen.
+    pub here: bool,
+}
+
+/// The host's screens and the main window's place among them.
+pub trait Screens {
+    /// The screens connected now, in the order the system lists them.
+    fn list(&self) -> Vec<Screen>;
+    /// The main window's outer top-left corner.
+    fn origin(&self) -> Option<egui::Pos2>;
+    /// Moves the main window's outer top-left corner to `to`.
+    fn move_window(&self, to: egui::Pos2);
 }

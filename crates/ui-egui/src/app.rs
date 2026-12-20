@@ -55,6 +55,7 @@ impl SlideApp {
             assistant: Default::default(),
             thesaurus_query: String::new(),
             show: None,
+            window_back: None,
             anim_preview: None,
             reuse_target: None,
             media: media::MediaHost::new(audio_out),
@@ -307,6 +308,7 @@ impl SlideApp {
         canvas::trackpad_twist(self, &ctx);
         eyedropper::tick(self, &ctx);
         self.opening_ui(&ctx);
+        show::settle_window(self, &ctx);
         if self.show.is_some() {
             self.anim_preview = None;
             show::ui(self, ui);

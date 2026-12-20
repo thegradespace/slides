@@ -33,9 +33,23 @@ impl SlideApp {
         self.anim_preview = None;
         self.media.stop_owned(media::Owner::Editor);
         let presenter = self.ui.presenter_view && !reading && self.second_display();
+        // Slide Show › Monitor: move the window onto the chosen screen now, so full screen
+        // (turned on by the show's first frame) fills that screen.
+        let mut place = None;
+        if !reading && let Some(screens) = self.services.screens.as_ref() {
+            place = show::place(&screens.list(), &self.ui.show_monitor, presenter);
+            let here = screens.list().into_iter().find(|s| s.here).map(|s| s.rect);
+            if let Some(p) = place.as_mut()
+                && here != Some(p.audience)
+            {
+                p.back_to = screens.origin();
+                screens.move_window(p.audience.min + show::INSET);
+            }
+        }
         if let Some(d) = self.session.active() {
             self.show_instance = self.show_instance.wrapping_add(1).max(1);
             let mut show = show::Show::new(&d.doc, from, reading, presenter);
+            show.place = place;
             show.instance = self.show_instance;
             show.keep_cursor = self.ui.show_keep_cursor;
             self.show = Some(show);
@@ -47,6 +61,9 @@ impl SlideApp {
     /// windows ends up behind the other stalls the show (the compositor stops pacing a hidden
     /// window). Hosts that can't count displays keep Presenter View.
     fn second_display(&mut self) -> bool {
+        if let Some(screens) = self.services.screens.as_ref() {
+            return screens.list().len() >= 2;
+        }
         self.services.displays.as_mut().and_then(|f| f()).is_none_or(|n| n >= 2)
     }
 
