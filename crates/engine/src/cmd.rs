@@ -7,6 +7,7 @@ pub mod assistant;
 pub mod background;
 pub mod compress;
 pub mod design;
+pub mod directions;
 pub mod edit;
 pub mod file;
 pub mod find;
@@ -184,6 +185,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(format::specs());
         v.extend(design::specs());
         v.extend(ideas::specs());
+        v.extend(directions::specs());
         v.extend(transition::specs());
         v.extend(animation::specs());
         v.extend(table::specs());

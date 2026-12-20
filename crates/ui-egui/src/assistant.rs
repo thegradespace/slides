@@ -907,7 +907,7 @@ fn primary(ui: &mut Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response
 fn secondary(ui: &mut Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response {
     let b = egui::Button::new(RichText::new(text).font(theme::font(13.0)).color(t.text))
         .fill(t.card)
-        .stroke(Stroke::new(1.0, t.border))
+        .stroke(Stroke::new(1.0, t.control_edge()))
         .corner_radius(CornerRadius::same(8))
         .min_size(vec2(0.0, 30.0));
     ui.add_enabled(enabled, b)

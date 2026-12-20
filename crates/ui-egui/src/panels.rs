@@ -23,6 +23,8 @@ use animation::animation;
 use background::background;
 use comments::{comments, revisions};
 use designer::designer;
+#[cfg(test)]
+pub(crate) use designer::preview_slides;
 use format_shape::format_shape;
 pub(crate) use format_shape::text_transparency_slider;
 #[cfg(test)]
