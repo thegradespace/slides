@@ -83,8 +83,12 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialog.take() else { return };
     let mut open = true;
     let mut close = false;
+    let t = Tokens::get(ctx);
+    let window_id = egui::Id::unique(("dialog", d.id.clone()));
+    scrim(ctx, &t, window_id);
     let mut window = egui::Window::new(title(&d.id))
-        .id(egui::Id::unique(("dialog", d.id.clone())))
+        .id(window_id)
+        .frame(frame(ctx, &t))
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, -40.0))
@@ -100,11 +104,12 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
         window = window.default_size(vec2(880.0, 600.0)).min_width(860.0);
     }
     window.show(ctx, |ui| {
+        controls(ui, &t);
         ui.set_min_width(match d.id.as_str() {
             "themeColors" => 700.0,
             "themeFonts" => 400.0,
             "preferences" => 860.0,
-            _ => 340.0,
+            _ => 380.0,
         });
         if d.id == "themeColors" {
             ui.set_min_height(360.0);
@@ -130,18 +135,51 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
     }
 }
 
+/// The least height of a dialog's buttons: a comfortable target for a pointer or a finger.
+pub(crate) const BUTTON_HEIGHT: f32 = 30.0;
+
+/// Dim the window behind the open dialog, so a dark dialog over a white slide (or a light one
+/// over a dark slide) reads as the one thing to answer. The dim is drawn only: it takes no input.
+fn scrim(ctx: &egui::Context, t: &Tokens, window: egui::Id) {
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::unique("dialog_scrim")).order(egui::Order::Middle).interactable(false).fixed_pos(screen.min).show(ctx, |ui| {
+        ui.painter().rect_filled(screen, 0.0, t.scrim());
+    });
+    // The dim is an area of the dialogs' own order: keep the dialog above it.
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, window));
+}
+
+/// The dialog's frame: the card with an edge that shows against the card itself and against
+/// whatever lies behind (3:1 at least, WCAG 1.4.11), and room around the content.
+fn frame(ctx: &egui::Context, t: &Tokens) -> egui::Frame {
+    egui::Frame::window(&ctx.global_style()).stroke(egui::Stroke::new(1.0, t.dialog_edge())).inner_margin(egui::Margin::same(16))
+}
+
+/// Inside a dialog every control shows its shape: buttons are filled and outlined, and boxes,
+/// fields and lists carry the same outline. The ribbon's flat look is for the ribbon only.
+fn controls(ui: &mut Ui, t: &Tokens) {
+    let edge = egui::Stroke::new(1.0, t.control_edge());
+    let v = ui.visuals_mut();
+    v.widgets.inactive.weak_bg_fill = if t.dark { t.hover } else { t.chrome };
+    v.widgets.inactive.bg_stroke = edge;
+    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, t.text_dim);
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, t.text_dim);
+    v.widgets.open.bg_stroke = edge;
+    ui.spacing_mut().button_padding = vec2(12.0, 5.0);
+}
+
 fn buttons(ui: &mut Ui, ok_label: &str) -> (bool, bool) {
     let mut ok = false;
     let mut cancel = false;
     ui.add_space(8.0);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let t = Tokens::get(ui.ctx());
-        if ui.add(egui::Button::new(egui::RichText::new(ok_label).color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0))).clicked()
+        if ui.add(egui::Button::new(egui::RichText::new(ok_label).color(t.accent_text)).fill(t.accent).min_size(vec2(84.0, BUTTON_HEIGHT))).clicked()
             || ui.input(|i| i.key_pressed(egui::Key::Enter))
         {
             ok = true;
         }
-        if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {
+        if ui.add(egui::Button::new("Cancel").min_size(vec2(84.0, BUTTON_HEIGHT))).clicked() {
             cancel = true;
         }
     });

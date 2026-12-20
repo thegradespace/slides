@@ -182,6 +182,18 @@ impl Tokens {
             shadow: Color32::from_black_alpha(90),
         }
     }
+    /// The dim laid over the window behind an open dialog.
+    pub fn scrim(&self) -> Color32 {
+        Color32::from_black_alpha(if self.dark { 150 } else { 90 })
+    }
+    /// A dialog's edge: 3:1 at least against the card it encloses.
+    pub fn dialog_edge(&self) -> Color32 {
+        if self.dark { rgb(0x6b7296) } else { rgb(0x868ca6) }
+    }
+    /// The outline of a button, box or field inside a dialog: 3:1 at least against the card.
+    pub fn control_edge(&self) -> Color32 {
+        if self.dark { rgb(0x6b7296) } else { rgb(0x868ca6) }
+    }
     pub fn for_brightness(b: Brightness) -> Self {
         match b {
             Brightness::Light => Self::light(),
@@ -581,6 +593,48 @@ mod tests {
         // Hovering and pressing darken the control a step each, as they do buttons.
         let (hovered, active) = (v.widgets.hovered.bg_fill, v.widgets.active.bg_fill);
         assert!(fill.r() > hovered.r() && hovered.r() > active.r(), "idle {fill:?}, hovered {hovered:?}, active {active:?} don't darken in turn");
+    }
+
+    /// WCAG relative luminance and contrast ratio of two opaque colours.
+    fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+        let lum = |c: egui::Color32| {
+            let ch = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        };
+        let (hi, lo) = if lum(a) > lum(b) { (lum(a), lum(b)) } else { (lum(b), lum(a)) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn text_and_dialog_controls_meet_wcag_aa_in_light_and_dark() {
+        // A dark dialog over a white slide showed "Don't Save" and "Cancel" as bare words and an
+        // edge nobody could see. Text needs 4.5:1 (WCAG 1.4.3); the shapes that say "this is a
+        // button, a box, a dialog" need 3:1 against what they sit on (1.4.11).
+        for t in [super::Tokens::light(), super::Tokens::dark()] {
+            let mode = if t.dark { "dark" } else { "light" };
+            let surfaces = [("chrome", t.chrome), ("card", t.card), ("hover", t.hover), ("pressed", t.pressed), ("text field", t.text_field)];
+            for (ink_name, ink) in [("text", t.text), ("dim text", t.text_dim), ("faint text", t.text_faint)] {
+                for (name, bg) in surfaces {
+                    let c = contrast(ink, bg);
+                    assert!(c >= 4.5, "{mode}: {ink_name} on {name} is {c:.2}:1");
+                }
+            }
+            let c = contrast(t.text, t.selected);
+            assert!(c >= 4.5, "{mode}: text on a selected row is {c:.2}:1");
+            let c = contrast(t.accent_text, t.accent);
+            assert!(c >= 4.5, "{mode}: the primary button's label is {c:.2}:1");
+            for (name, bg) in [("card", t.card), ("chrome", t.chrome)] {
+                let c = contrast(t.accent, bg);
+                assert!(c >= 4.5, "{mode}: accent text and links on {name} are {c:.2}:1");
+            }
+            for (name, edge) in [("dialog edge", t.dialog_edge()), ("control edge", t.control_edge())] {
+                let c = contrast(edge, t.card);
+                assert!(c >= 3.0, "{mode}: the {name} on the card is {c:.2}:1");
+            }
+        }
     }
 
     #[test]
