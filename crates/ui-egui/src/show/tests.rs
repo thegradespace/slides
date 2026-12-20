@@ -682,6 +682,37 @@ fn the_laser_and_the_pen_are_not_on_together() {
     assert!(!show.laser);
 }
 
+/// The tool bar's Zoom in arms the lens, then steps 2x to 4x; Zoom out steps back to the whole slide.
+#[test]
+fn the_zoom_buttons_arm_then_step_in_and_out() {
+    let doc = deckcraft_model::Presentation::default();
+    let mut show = Show::new(&doc, 0, false, false);
+    show.set_pen(true);
+    assert!(show.can_zoom_in() && !show.can_zoom_out());
+    show.zoom_in_button();
+    assert!(show.zoom_arm && !show.pen, "arming puts the pen away");
+    show.zoom_in_button();
+    assert!(!show.zoom_arm, "a second press puts the lens away");
+    show.zoom = Some(Zoom::at(0.25, 0.25));
+    show.zoom_in_button();
+    assert_eq!(show.zoom_view().map(|z| z.2), Some(4.0));
+    assert!(!show.can_zoom_in());
+    show.zoom_out_button();
+    assert_eq!(show.zoom_view().map(|z| z.2), Some(2.0));
+    show.zoom_out_button();
+    assert!(show.zoom_view().is_none() && !show.can_zoom_out());
+}
+
+/// The lens is the half of the slide a click would fill the screen with, kept on the slide.
+#[test]
+fn the_zoom_lens_is_what_the_click_will_show() {
+    let srect = Rect::from_min_size(pos2(100.0, 50.0), vec2(800.0, 450.0));
+    let lens = super::zoom::zoom_preview(srect, pos2(110.0, 60.0)).unwrap();
+    assert_eq!(lens, Rect::from_min_size(pos2(100.0, 50.0), vec2(400.0, 225.0)));
+    assert!(super::zoom::zoom_preview(srect, pos2(10.0, 10.0)).is_none(), "off the slide, no lens");
+    assert!((super::toolbar::natural_width() - super::zoom::TOOL_BAR_W).abs() < 0.5);
+}
+
 fn deck_with_first_animation(start: deckcraft_model::anim::AnimStart) -> Presentation {
     let mut s = deckcraft_engine::Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();

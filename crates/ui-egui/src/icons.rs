@@ -335,6 +335,10 @@ icons! {
     FitSmall => "fit-small",
     ZoomIn => "zoom-in",
     ZoomOut => "zoom-out",
+    // Slide show tool bar
+    ShowArrow => "show-arrow",
+    Laser => "laser",
+    BlankScreen => "blank-screen",
 }
 
 /// Stroke width (in points) for an icon drawn at `size` points: ≈ size/16 at 16 pt, size/20 at

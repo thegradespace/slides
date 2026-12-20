@@ -162,11 +162,55 @@ impl Show {
     }
 
     pub(super) fn reading_bar_hit(&self, ctx: &egui::Context) -> bool {
-        // Clicks on the on-screen controls must not also advance.
-        ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
+        self.reading_bar_hit_at(ctx, false)
+    }
+
+    /// Whether the pointer is on the on-screen controls (the reading bar, the show tool bar or
+    /// its pen colour menu): clicks there must not also advance. `hover` asks about the
+    /// pointer's hover position rather than the click.
+    pub(super) fn reading_bar_hit_at(&self, ctx: &egui::Context, hover: bool) -> bool {
+        ctx.input(|i| if hover { i.pointer.hover_pos() } else { i.pointer.interact_pos() }).is_some_and(|p| {
             let r = ctx.content_rect();
-            (self.reading && p.y > r.max.y - 34.0) || (!self.reading && tool_bar_rect(r).expand(8.0).contains(p))
+            (self.reading && p.y > r.max.y - 34.0)
+                || (!self.reading && tool_bar_rect(r).expand(8.0).contains(p))
+                || (!self.reading && self.pen_menu && self.pen_menu_rect.is_some_and(|m| m.expand(6.0).contains(p)))
         })
+    }
+
+    /// The Zoom in button. Not zoomed: arm a click-to-zoom, and the box that follows the
+    /// pointer shows what the click will fill the screen with (a second press puts it away).
+    /// Zoomed: one step closer around the same point, up to 4×.
+    pub(super) fn zoom_in_button(&mut self) {
+        match self.zoom {
+            Some(z) => self.zoom = Some(Zoom { scale: (z.scale * 2.0).min(WHEEL_ZOOM_MAX), ..z }),
+            None => {
+                self.zoom_arm = !self.zoom_arm;
+                if self.zoom_arm {
+                    self.pen = false;
+                    self.laser = false;
+                    self.pen_menu = false;
+                }
+            }
+        }
+    }
+
+    /// The Zoom out button: one step back, the whole slide after 2×; it also puts away an armed zoom.
+    pub(super) fn zoom_out_button(&mut self) {
+        match self.zoom {
+            Some(z) => {
+                let scale = z.scale / 2.0;
+                self.zoom = (scale > 1.0 + 1e-3).then_some(Zoom { scale, ..z });
+            }
+            None => self.zoom_arm = false,
+        }
+    }
+
+    pub(super) fn can_zoom_in(&self) -> bool {
+        self.zoom.is_none_or(|z| z.scale < WHEEL_ZOOM_MAX - 1e-3)
+    }
+
+    pub(super) fn can_zoom_out(&self) -> bool {
+        self.zoom.is_some() || self.zoom_arm
     }
 }
 
@@ -184,7 +228,10 @@ const WHEEL_ZOOM_MAX: f32 = 4.0;
 
 pub(crate) const GRID_CAP: usize = 48;
 
-const TOOL_BAR_W: f32 = 520.0;
+/// The show tool bar: twelve 34-point buttons, the slide counter, the pen colour arrow and four
+/// dividers (see `toolbar::draw`).
+pub(super) const TOOL_BAR_W: f32 = 584.0;
+pub(super) const TOOL_BAR_H: f32 = 46.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct Zoom {
@@ -263,9 +310,17 @@ pub(super) fn toggle_blank(show: &mut Show, color: Color32) {
     show.blank = if show.blank == Some(color) { None } else { Some(color) };
 }
 
+/// The tool bar sits centred along the bottom of the screen, clear of the edge.
 pub(super) fn tool_bar_rect(full: Rect) -> Rect {
     let w = TOOL_BAR_W.min((full.width() - 32.0).max(32.0));
-    Rect::from_min_size(pos2(full.min.x + 16.0, full.max.y - 50.0), vec2(w, 34.0))
+    Rect::from_min_size(pos2(full.center().x - w * 0.5, full.max.y - TOOL_BAR_H - 18.0), vec2(w, TOOL_BAR_H))
+}
+
+/// While a zoom is armed: the part of the slide a click at `p` would fill the screen with, on
+/// screen. `None` off the slide.
+pub(super) fn zoom_preview(srect: Rect, p: Pos2) -> Option<Rect> {
+    let (nx, ny) = norm_on_slide(srect, unit_uv(), p)?;
+    Some(zoom_frame(srect, zoom_uv(nx, ny, ZOOM_SCALE)))
 }
 
 pub(super) fn grid_indices(n: usize) -> Vec<usize> {

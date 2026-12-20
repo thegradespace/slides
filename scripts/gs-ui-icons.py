@@ -287,6 +287,8 @@ MAP = {
     "notes-small": P("notepad"), "comments-small": P("chat-centered"), "view-normal-small": D("the slide list beside a slide"),
     "view-sorter-small": D("slides in a grid"), "view-reading-small": P("book-open"), "view-show-small": P("projector-screen"),
     "fit-small": D("a slide inside corner marks"), "zoom-in": P("magnifying-glass-plus"), "zoom-out": P("magnifying-glass-minus"),
+    # Slide show tool bar
+    "show-arrow": P("cursor"), "laser": P("target"), "blank-screen": P("monitor"),
 }
 
 

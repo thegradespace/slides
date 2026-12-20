@@ -5,8 +5,7 @@ use super::media::{
 use super::presenter::{PresenterTimer, format_elapsed, presenter_window};
 use super::render::{below_playing_video, fit, part_textures, quad_mesh, render_frame, render_overlay, render_threads, start_prefetch};
 use super::zoom::{
-    Zoom, grid_indices, norm_on_slide, paint_grid, see_all_hit, slide_aspect, slide_box, slide_to_screen, toggle_blank, tool_bar_rect, unit_uv,
-    wheel_zoom_lines,
+    Zoom, grid_indices, norm_on_slide, paint_grid, see_all_hit, slide_aspect, slide_box, slide_to_screen, unit_uv, wheel_zoom_lines, zoom_preview,
 };
 use super::{
     Align2, BackKey, Click, Color32, CornerRadius, Key, Layer, LinkJump, Pos2, Rect, RenderOpts, Sense, ShapeId, ShapeState, Show, ShowAction,
@@ -30,9 +29,9 @@ struct Fr<'a> {
 }
 
 /// Whether the show goes on, and the steps input asked for.
-struct Out {
-    keep: bool,
-    actions: Vec<ShowAction>,
+pub(super) struct Out {
+    pub(super) keep: bool,
+    pub(super) actions: Vec<ShowAction>,
 }
 
 /// What is drawn on the current slide this frame.
@@ -703,13 +702,14 @@ fn draw_pen_and_hints(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Pain
     }
     if show.pen {
         if resp.drag_started() {
-            show.strokes.push(vec![]);
+            let c = show.pen_color.unwrap_or_else(|| theme::to_color32(doc.show.pen_color));
+            show.strokes.push((c, vec![]));
         }
         let uv = show.zoom_uv();
         if resp.dragged()
             && let Some(p) = resp.interact_pointer_pos()
             && let Some((nx, ny)) = norm_on_slide(srect, uv, p)
-            && let Some(s) = show.strokes.last_mut()
+            && let Some((_, s)) = show.strokes.last_mut()
         {
             s.push(pos2(nx, ny));
         }
@@ -726,11 +726,10 @@ fn draw_pen_and_hints(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Pain
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
     }
-    let pen_col = theme::to_color32(doc.show.pen_color);
     let uv = show.zoom_uv();
-    for s in &show.strokes {
+    for (col, s) in &show.strokes {
         let pts: Vec<Pos2> = s.iter().map(|q| slide_to_screen(srect, uv, q.x, q.y)).collect();
-        painter.add(egui::Shape::line(pts, Stroke::new(3.0, pen_col)));
+        painter.add(egui::Shape::line(pts, Stroke::new(3.0, *col)));
     }
     if show.laser
         && !show.ended
@@ -741,13 +740,13 @@ fn draw_pen_and_hints(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Pain
         painter.circle_filled(p, 5.5, c);
     }
     if show.zoom_arm && !show.grid {
-        painter.text(
-            pos2(full.center().x, full.min.y + 36.0),
-            Align2::CENTER_CENTER,
-            "Click the slide to zoom in. Esc cancels.",
-            theme::font(16.0),
-            Color32::WHITE,
-        );
+        let lens = ctx.input(|i| i.pointer.hover_pos()).filter(|_| !show.reading_bar_hit_at(ctx, true)).and_then(|p| zoom_preview(srect, p));
+        match lens {
+            Some(r) => super::toolbar::paint_zoom_lens(painter, full, r),
+            None => {
+                super::toolbar::hint(painter, pos2(full.center().x, full.min.y + 36.0), "Point at the part of the slide to zoom in on. Esc cancels.")
+            }
+        }
     }
 }
 
@@ -782,44 +781,12 @@ fn draw_bars(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Painter, out:
             let a = show.state.prev(doc);
             show.apply(a, doc, now);
         }
-    } else if !show.grid && (show.pointer_awake(now) || show.zoom_arm) {
-        let bar = tool_bar_rect(full);
-        painter.rect_filled(bar, CornerRadius::same(17), Color32::from_black_alpha(140));
-        let mut child =
-            ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(10.0, 4.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let b = |ui: &mut Ui, s: &str| ui.add(egui::Button::new(egui::RichText::new(s).color(Color32::WHITE).size(15.0)).frame(false));
-        if b(&mut child, "◀").clicked() {
-            let a = show.state.prev(doc);
-            show.apply(a, doc, now);
-        }
-        if b(&mut child, "▶").clicked() {
-            let a = show.state.next(doc);
-            if !show.apply(a, doc, now) {
-                out.keep = false;
-            }
-        }
-        if b(&mut child, if show.pen { "✏ on" } else { "✏" }).clicked() {
-            show.set_pen(!show.pen);
-        }
-        if b(&mut child, if show.laser { "◉ on" } else { "◉" }).clicked() {
-            show.set_laser(!show.laser);
-        }
-        if b(&mut child, "Black").clicked() {
-            toggle_blank(show, Color32::BLACK);
-        }
-        if b(&mut child, "White").clicked() {
-            toggle_blank(show, Color32::WHITE);
-        }
-        if b(&mut child, "All").clicked() {
-            show.grid = !show.grid;
-        }
-        if b(&mut child, show.zoom_label()).clicked() {
-            show.zoom_key();
-        }
-        if b(&mut child, "End").clicked() {
-            out.keep = false;
-        }
+    } else if !show.grid && (show.pointer_awake(now) || show.zoom_arm || show.pen_menu) {
+        super::toolbar::draw(ui, show, doc, now, full, out);
         ctx.request_repaint_after(std::time::Duration::from_millis(300));
+    } else {
+        show.pen_menu = false;
+        show.pen_menu_rect = None;
     }
 }
 

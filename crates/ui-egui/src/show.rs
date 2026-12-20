@@ -16,6 +16,7 @@ mod keys;
 mod media;
 mod presenter;
 mod render;
+mod toolbar;
 mod ui;
 mod zoom;
 pub(crate) use zoom::GRID_CAP;
@@ -87,7 +88,14 @@ pub struct Show {
     pen: bool,
     /// A dot that follows the pointer and leaves no ink (`Cmd/Ctrl+L`).
     laser: bool,
-    strokes: Vec<Vec<Pos2>>,
+    /// Ink drawn with the pen this slide: each stroke keeps the colour it was drawn in.
+    strokes: Vec<(Color32, Vec<Pos2>)>,
+    /// The pen colour picked on the tool bar; `None` uses the presentation's pen colour.
+    pen_color: Option<Color32>,
+    /// The tool bar's pen colour menu is open, and where it was drawn last frame (clicks there
+    /// belong to the menu, not the slide).
+    pen_menu: bool,
+    pen_menu_rect: Option<Rect>,
     /// Digits typed for Go to Slide, shown until Enter, Esc, or a short pause.
     goto: String,
     goto_at: f64,
@@ -254,6 +262,9 @@ impl Show {
             pen: false,
             laser: false,
             strokes: vec![],
+            pen_color: None,
+            pen_menu: false,
+            pen_menu_rect: None,
             goto: String::new(),
             goto_at: 0.0,
             started: false,

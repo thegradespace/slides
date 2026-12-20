@@ -8,7 +8,13 @@
 //! cargo run -p deckcraft-ui-egui --example shot -- /tmp/home.png light file:home
 //! cargo run -p deckcraft-ui-egui --example shot -- /tmp/insert.png light tab:insert
 //! cargo run -p deckcraft-ui-egui --example shot -- /tmp/options.png light preferences
+//! cargo run -p deckcraft-ui-egui --example shot -- /tmp/show.png light show
+//! cargo run -p deckcraft-ui-egui --example shot -- /tmp/show-zoom.png light show:zoom
 //! ```
+//!
+//! `show` starts the slide show with the pointer over the slide, so its tool bar shows;
+//! `show:zoom` arms the zoom (the box shows what a click would fill the screen with) and
+//! `show:pen` turns the pen on.
 //!
 //! The second argument is `light` (the default) or `dark`. A third opens a dialog by id (`about`,
 //! `preferences`, or `preferences:editing` for an Options page), a File page (`file:home`, `file:open`…) or a ribbon tab (`tab:insert`); `icons`
@@ -40,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app.ui.tab = name[..1].to_uppercase() + &name[1..];
         }
         Some("icons") => return icon_sheet(&out, dark),
+        Some(v) if v == "show" || v.starts_with("show:") => {}
         Some(id) => {
             // `preferences:editing` opens Options on its Editing page.
             let (id, page) = id.split_once(':').unwrap_or((id, ""));
@@ -66,6 +73,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app,
         );
     harness.run_steps(12);
+    if let Some(v) = view.as_deref().filter(|v| *v == "show" || v.starts_with("show:")) {
+        // The audience screen alone: no Presenter View window beside it.
+        harness.state_mut().ui.presenter_view = false;
+        harness.state_mut().start_show(0, false);
+        harness.run_steps(6);
+        if v == "show:pen" {
+            harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+        }
+        if v == "show:zoom" {
+            harness.key_press(egui::Key::Z);
+        }
+        if v == "show:menu" {
+            harness.hover_at(egui::pos2(700.0, 860.0));
+            harness.run_steps(2);
+            {
+                use egui_kittest::kittest::Queryable as _;
+                if let Some(arrow) = harness.query_by_label("Pen colour") {
+                    arrow.click();
+                }
+            }
+            harness.run_steps(2);
+        }
+        harness.hover_at(egui::pos2(900.0, 330.0));
+        harness.run_steps(6);
+    }
     let image = harness.render()?;
     image.save(&out)?;
     eprintln!("shot: wrote {out} ({}×{})", image.width(), image.height());

@@ -34,6 +34,7 @@ Phosphor Icons duotone 2.1.1, MIT, adapted; our own drawings on the same 256 gri
 | `audio` | `speaker-high` | Phosphor Icons (MIT), adapted |
 | `back-circle` | `arrow-circle-left` | Phosphor Icons (MIT), adapted |
 | `background-styles` | `gradient` | Phosphor Icons (MIT), adapted |
+| `blank-screen` | `monitor` | Phosphor Icons (MIT), adapted |
 | `bold` | `text-b` | Phosphor Icons (MIT), adapted |
 | `bookmark` | `bookmark-simple` | Phosphor Icons (MIT), adapted |
 | `borders` | drawn (a border with dashed inner lines) | Gradespace Ltd, original |
@@ -129,6 +130,7 @@ Phosphor Icons duotone 2.1.1, MIT, adapted; our own drawings on the same 256 gri
 | `italic` | `text-italic` | Phosphor Icons (MIT), adapted |
 | `justify` | `text-align-justify` | Phosphor Icons (MIT), adapted |
 | `language` | `globe` | Phosphor Icons (MIT), adapted |
+| `laser` | `target` | Phosphor Icons (MIT), adapted |
 | `lasso-select` | `lasso` | Phosphor Icons (MIT), adapted |
 | `layout` | `layout` | Phosphor Icons (MIT), adapted |
 | `line-spacing` | drawn (lines with arrows between them) | Gradespace Ltd, original |
@@ -199,6 +201,7 @@ Phosphor Icons duotone 2.1.1, MIT, adapted; our own drawings on the same 256 gri
 | `shape-outline` | `pen-nib` | Phosphor Icons (MIT), adapted |
 | `shapes` | `shapes` | Phosphor Icons (MIT), adapted |
 | `share` | `share-network` | Phosphor Icons (MIT), adapted |
+| `show-arrow` | `cursor` | Phosphor Icons (MIT), adapted |
 | `show-comments` | `chats` | Phosphor Icons (MIT), adapted |
 | `slide` | drawn (a slide with two lines) | Gradespace Ltd, original |
 | `slide-master` | `cards` | Phosphor Icons (MIT), adapted |
@@ -252,4 +255,4 @@ Phosphor Icons duotone 2.1.1, MIT, adapted; our own drawings on the same 256 gri
 | `zoom-in` | `magnifying-glass-plus` | Phosphor Icons (MIT), adapted |
 | `zoom-out` | `magnifying-glass-minus` | Phosphor Icons (MIT), adapted |
 
-233 from Phosphor, 12 drawn here, 0 kept in code.
+236 from Phosphor, 12 drawn here, 0 kept in code.
