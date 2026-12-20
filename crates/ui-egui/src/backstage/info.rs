@@ -204,6 +204,44 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
     if let Some((_, _, detail)) = SAVE_TYPES.iter().find(|s| s.0 == bs.file_type) {
         dim(ui, detail);
     }
+    if deckcraft_engine::cmd::my_templates::folder().is_some() {
+        ui.add_space(28.0);
+        save_as_template(app, ui, bs, &title);
+    }
+}
+
+/// Gradespace Slides: Save to My templates. The presentation is kept as a template under the
+/// name typed here, and File › New lists it first.
+fn save_as_template(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, title: &str) {
+    let t = Tokens::get(ui.ctx());
+    heading(ui, "Save as a template");
+    dim(ui, "Keep this presentation's design and slides as a starting point. It appears first in New, under My templates.");
+    ui.add_space(8.0);
+    let name = bs.template_name.get_or_insert_with(|| title.trim_end_matches(".pptx").trim_end_matches(".deckcraft").to_string());
+    let mut save = false;
+    ui.horizontal(|ui| {
+        let edit = ui.add(egui::TextEdit::singleline(name).desired_width(300.0).hint_text("Template name"));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Template name"));
+        save |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let button = egui::Button::new(RichText::new("Save to My templates").color(t.accent_text)).fill(t.accent).min_size(vec2(84.0, 26.0));
+        save |= ui.add(button).clicked();
+    });
+    if save {
+        let name = name.clone();
+        let replace = bs.template_note.as_ref().is_some_and(|(ok, n)| !ok && n.starts_with("there is already"));
+        bs.template_note = Some(match app.run("template.save", json!({"name": name, "replace": replace})) {
+            Ok(v) => (true, format!("Saved {} to My templates.", v["name"].as_str().unwrap_or(&name))),
+            Err(e) => {
+                let msg = e.to_string();
+                let msg = msg.split_once(": ").map_or(msg.as_str(), |(_, m)| m).to_string();
+                (false, if msg.starts_with("there is already") { format!("{msg}. Save again to replace it.") } else { msg })
+            }
+        });
+    }
+    if let Some((ok, note)) = &bs.template_note {
+        ui.add_space(6.0);
+        ui.label(RichText::new(note).color(if *ok { t.text } else { egui::Color32::from_rgb(0xD1, 0x3B, 0x3B) }));
+    }
 }
 
 /// Product information, project links, credits and appearance preferences.

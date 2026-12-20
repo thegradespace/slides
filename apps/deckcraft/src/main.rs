@@ -93,6 +93,8 @@ impl eframe::App for App {
 }
 
 fn load_prefs(app: &mut SlideApp) {
+    // Gradespace Slides: My templates live in `Templates` beside the settings.
+    deckcraft_engine::cmd::my_templates::set_folder(app_dirs::config_dir().map(|d| d.join("Templates")));
     if std::env::var_os("DECKCRAFT_NO_PREFS").is_some() {
         return;
     }

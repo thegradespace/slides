@@ -21,6 +21,7 @@ pub mod io;
 pub mod keys;
 pub mod links;
 pub mod media_refs;
+mod my_templates_store;
 pub mod recovery;
 pub mod sample;
 pub mod sounds;

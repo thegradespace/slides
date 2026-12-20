@@ -196,6 +196,10 @@ pub struct Backstage {
     pub pdf_hidden: bool,
     /// Export › Change File Type › PNG: leave the slide background out (#784).
     pub png_transparent: bool,
+    /// Save As › Save to My templates: the name being typed (the title when it opens) and what
+    /// the last save said.
+    pub template_name: Option<String>,
+    pub template_note: Option<(bool, String)>,
 }
 
 impl Backstage {
@@ -222,6 +226,8 @@ impl Backstage {
             handouts_per_page: 3,
             pdf_hidden: false,
             png_transparent: false,
+            template_name: None,
+            template_note: None,
         }
     }
 

@@ -37,6 +37,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(recent) = std::env::var("SHOT_RECENT") {
         app.ui.recent = recent.lines().filter(|line| !line.trim().is_empty()).map(str::to_owned).collect();
     }
+    // SHOT_TEMPLATES: a My templates folder, with the sample saved in it as "Northern Lights talk".
+    if let Ok(dir) = std::env::var("SHOT_TEMPLATES") {
+        deckcraft_engine::cmd::my_templates::set_folder(Some(dir.into()));
+        let _ = app.run("template.save", serde_json::json!({"name": "Northern Lights talk", "replace": true}));
+    }
     match view.as_deref() {
         Some(page) if page.starts_with("file:") => {
             app.run("app.backstage", serde_json::json!({ "page": &page[5..] }))?;

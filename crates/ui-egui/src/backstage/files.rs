@@ -9,6 +9,8 @@ enum Preview<'a> {
     Blank,
     Theme(&'a deckcraft_model::Theme),
     Starter(&'static str, Option<&'a deckcraft_model::Theme>),
+    /// One of My templates, with its first slide once rendered.
+    Mine(Option<&'a egui::TextureHandle>),
 }
 
 /// The width of a 16:9 tile picture: as many as `per_row` fill `width`, within sensible limits.
@@ -30,6 +32,7 @@ fn tile(ui: &mut Ui, label: &str, preview: Preview<'_>, thumb_w: f32) -> egui::R
     let thumb = Rect::from_min_size(rect.min + vec2(TILE_PAD, TILE_PAD), vec2(thumb_w, thumb_h));
     let texture = match preview {
         Preview::Starter(name, _) => starter_thumb(ui.ctx(), name),
+        Preview::Mine(tex) => tex.cloned(),
         _ => None,
     };
     let p = ui.painter();
@@ -75,6 +78,85 @@ fn starter_thumb(ctx: &egui::Context, name: &'static str) -> Option<egui::Textur
     let tex = crate::textures::upload(ctx, format!("starter-{name}"), crate::textures::to_color_image(&image, false));
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     Some(tex)
+}
+
+/// Gradespace Slides: My templates (name, last change), newest first. The folder is read again
+/// every two seconds while the page shows, or at once after a change here.
+fn my_templates_listed(ctx: &egui::Context, fresh: bool) -> Vec<(String, u64)> {
+    let id = egui::Id::unique("my-templates-listing");
+    let now = ctx.input(|i| i.time);
+    if !fresh
+        && let Some((at, list)) = ctx.data(|d| d.get_temp::<(f64, std::sync::Arc<Vec<(String, u64)>>)>(id))
+        && now - at < 2.0
+    {
+        return list.as_ref().clone();
+    }
+    let list: Vec<(String, u64)> = deckcraft_engine::cmd::my_templates::listed().into_iter().map(|(n, _, m)| (n, m)).collect();
+    ctx.data_mut(|d| d.insert_temp(id, (now, std::sync::Arc::new(list.clone()))));
+    list
+}
+
+/// A template's first slide as a texture, rendered once per change (one a frame).
+fn mine_thumb(ctx: &egui::Context, name: &str, modified: u64) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique(("my-template-thumb", name, modified));
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let frame = ctx.cumulative_pass_nr();
+    let turn = egui::Id::unique("starter-thumb-turn");
+    if ctx.data(|d| d.get_temp::<u64>(turn)) == Some(frame) {
+        ctx.request_repaint();
+        return None;
+    }
+    ctx.data_mut(|d| d.insert_temp(turn, frame));
+    let doc = deckcraft_engine::cmd::my_templates::read(name).ok()?;
+    if doc.slides.is_empty() {
+        return None;
+    }
+    let width = 480u32;
+    let height = (f64::from(width) * doc.slide_size.height / doc.slide_size.width.max(1.0)).round().max(1.0) as u32;
+    let scale = f64::from(width) / doc.slide_size.width.max(1.0);
+    let opts = deckcraft_render::RenderOpts { scale, size: Some((width, height)), threads: 0, ..Default::default() };
+    let image = deckcraft_render::render_slide(&doc, 0, &opts);
+    let tex = crate::textures::upload(ctx, format!("my-template-{name}"), crate::textures::to_color_image(&image, false));
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
+}
+
+/// Gradespace Slides: the My templates section of New, filtered by `query`. A click starts an
+/// untitled copy; the right-click menu removes one. False when there is none to show.
+fn my_template_tiles(app: &mut SlideApp, ui: &mut Ui, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    let list: Vec<(String, u64)> =
+        my_templates_listed(ui.ctx(), false).into_iter().filter(|(n, _)| q.is_empty() || n.to_lowercase().contains(&q)).collect();
+    if list.is_empty() {
+        return false;
+    }
+    heading(ui, "My templates");
+    let w = thumb_width(ui.available_width(), 5.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
+        for (name, modified) in list {
+            let tex = mine_thumb(ui.ctx(), &name, modified);
+            let resp = tile(ui, &name, Preview::Mine(tex.as_ref()), w).on_hover_text("Start a new presentation from this template");
+            if resp.clicked()
+                && let Err(e) = app.run("template.new", json!({"name": name}))
+            {
+                app.set_status(e);
+            }
+            resp.context_menu(|ui| {
+                if ui.button("Remove from My templates").clicked() {
+                    if let Err(e) = app.run("template.remove", json!({"name": name})) {
+                        app.set_status(e);
+                    }
+                    my_templates_listed(ui.ctx(), true);
+                    ui.close();
+                }
+            });
+        }
+    });
+    ui.add_space(18.0);
+    true
 }
 
 /// The built-in themes and the sample deck, filtered by `query` (after a blank presentation when
@@ -531,6 +613,10 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     search(ui, &mut bs.query, "Search for themes and templates", 380.0);
     ui.add_space(14.0);
     let q = bs.query.clone();
+    let mine = my_template_tiles(app, ui, &q);
+    if mine && q.trim().is_empty() {
+        heading(ui, "Themes");
+    }
     let themes = new_tiles(app, ui, &q, usize::MAX, false);
     let templates = if q.trim().is_empty() || !deckcraft_engine::templates::matching(&q).is_empty() {
         ui.add_space(18.0);
@@ -539,7 +625,7 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     } else {
         false
     };
-    if !themes && !templates {
+    if !mine && !themes && !templates {
         dim(ui, &format!("No themes or templates match “{}”.", q.trim()));
     }
 }

@@ -523,8 +523,10 @@ mod tests {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             // `io` and this module are the checked gateway; `tests*.rs` are test-only modules.
             // `recovery` and `spell` touch only the app's own folders (AutoRecover files, the
-            // system and user spelling dictionaries), never a path a command names.
-            if path.parent() == Some(src.as_path()) && matches!(name, "io.rs" | "file_access.rs" | "recovery.rs" | "spell.rs")
+            // system and user spelling dictionaries) and `my_templates_store` the app's
+            // Templates folder, never a path a command names.
+            if path.parent() == Some(src.as_path())
+                && matches!(name, "io.rs" | "file_access.rs" | "recovery.rs" | "spell.rs" | "my_templates_store.rs")
                 || name.starts_with("tests")
             {
                 continue;
