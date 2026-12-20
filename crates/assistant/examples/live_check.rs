@@ -1,0 +1,56 @@
+//! A paid check against the real services. Keys come from files named in the environment and
+//! are never printed:
+//!
+//! ```sh
+//! GS_LIVE_CLAUDE_KEY_FILE=… [GS_LIVE_OPENAI_KEY_FILE=… GS_LIVE_PICTURE_OUT=out.png] \
+//!   cargo run -p deckcraft-assistant --example live_check
+//! ```
+
+use deckcraft_assistant::{Background, Brief, Live, Secret, draw_pictures, edit, outline, picture_size, slides};
+
+fn key(var: &str) -> Option<Secret> {
+    let path = std::env::var_os(var)?;
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(Secret::new(text)).filter(|k| !k.is_empty())
+}
+
+fn main() {
+    let claude = key("GS_LIVE_CLAUDE_KEY_FILE");
+    let openai = key("GS_LIVE_OPENAI_KEY_FILE");
+    let brief = Brief {
+        request: "A five-minute talk for Year 9 on why the northern lights happen".into(),
+        slides: 3,
+        pictures: openai.is_some(),
+        theme_colors: vec!["#0B1F3A".into(), "#4F8CFF".into()],
+    };
+    let started = std::time::Instant::now();
+    let titles = outline(&Live, claude.as_ref(), &brief).unwrap_or_else(|e| panic!("outline: {e}"));
+    println!("outline ({:.1}s): {titles:?}", started.elapsed().as_secs_f32());
+    let mut specs = slides(&Live, claude.as_ref(), &brief, &titles).unwrap_or_else(|e| panic!("slides: {e}"));
+    println!("slides ({:.1}s):", started.elapsed().as_secs_f32());
+    for s in &specs {
+        let bg = match &s.background {
+            None => "theme".to_owned(),
+            Some(Background::Color(c)) => format!("colour {c}"),
+            Some(Background::Gradient { from, to, angle }) => format!("gradient {from}->{to} {angle}°"),
+            Some(Background::Picture(p)) => format!("picture: {p}"),
+            Some(Background::Drawn(_)) => "drawn".into(),
+        };
+        println!("  [{}] {} | {} bullets | notes {} chars | {bg}", s.layout.as_deref().unwrap_or("-"), s.title, s.body.len(), s.notes.len());
+    }
+    let changed = edit(&Live, claude.as_ref(), &specs[1], "Make the title a question and give it a dark blue background", false, &brief.theme_colors)
+        .unwrap_or_else(|e| panic!("edit: {e}"));
+    println!("edit ({:.1}s): {} | {:?}", started.elapsed().as_secs_f32(), changed.title, changed.background);
+    if openai.is_some() {
+        let size = picture_size(16.0, 9.0);
+        draw_pictures(&Live, openai.as_ref(), &mut specs, size, |d, of| println!("picture {d} of {of} ({:.1}s)", started.elapsed().as_secs_f32()))
+            .unwrap_or_else(|e| panic!("pictures: {e}"));
+        if let (Some(out), Some(png)) = (
+            std::env::var_os("GS_LIVE_PICTURE_OUT"),
+            specs.iter().find_map(|s| if let Some(Background::Drawn(p)) = &s.background { Some(p.clone()) } else { None }),
+        ) {
+            std::fs::write(&out, &png).expect("write picture");
+            println!("picture saved, {} bytes", png.len());
+        }
+    }
+}

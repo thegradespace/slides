@@ -1,0 +1,195 @@
+use std::sync::Mutex;
+
+use super::*;
+
+/// Answers with canned text and draws a fixed picture, remembering what it was asked.
+#[derive(Default)]
+struct Fake {
+    replies: Mutex<Vec<String>>,
+    prompts: Mutex<Vec<Prompt>>,
+    pictures: Mutex<Vec<(String, u32, u32)>>,
+}
+
+impl Fake {
+    fn answering(replies: &[&str]) -> Self {
+        Self { replies: Mutex::new(replies.iter().rev().map(|s| (*s).to_owned()).collect()), ..Self::default() }
+    }
+}
+
+impl Transport for Fake {
+    fn send(&self, _: Provider, _: &Secret, prompt: &Prompt) -> Result<String, Error> {
+        self.prompts.lock().unwrap().push(prompt.clone());
+        self.replies.lock().unwrap().pop().ok_or(Error::Network("no reply left".into()))
+    }
+
+    fn picture(&self, _: &Secret, description: &str, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+        self.pictures.lock().unwrap().push((description.to_owned(), width, height));
+        Ok(b"\x89PNG fake".to_vec())
+    }
+}
+
+fn key() -> Secret {
+    Secret::new("sk-test-0000000000000000")
+}
+
+fn brief(slides: usize, pictures: bool) -> Brief {
+    Brief { request: "A talk for Year 9 on the northern lights".into(), slides, pictures, theme_colors: vec!["#0B1F3A".into()] }
+}
+
+#[test]
+fn without_a_key_nothing_is_sent() {
+    let fake = Fake::answering(&["<outline>A</outline>"]);
+    assert_eq!(outline(&fake, None, &brief(3, false)), Err(Error::NoKey));
+    assert_eq!(outline(&fake, Some(&Secret::new("  ")), &brief(3, false)), Err(Error::NoKey));
+    assert!(fake.prompts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_outline_loses_its_list_marks_but_keeps_numbers_in_titles() {
+    let fake = Fake::answering(&["Here you go.\n<outline>\n1. The sky at night\n- 2026 was a peak year\n* Why the lights move\n\n</outline>"]);
+    let got = outline(&fake, Some(&key()), &brief(3, false)).unwrap();
+    assert_eq!(got, ["The sky at night", "2026 was a peak year", "Why the lights move"]);
+    let prompt = &fake.prompts.lock().unwrap()[0];
+    assert!(prompt.user.contains("<request>A talk for Year 9"));
+    assert!(prompt.user.contains("3 slides"));
+}
+
+#[test]
+fn a_reply_without_tags_is_refused() {
+    let fake = Fake::answering(&["The sky at night\nWhy the lights move"]);
+    assert!(matches!(outline(&fake, Some(&key()), &brief(2, false)), Err(Error::BadReply(_))));
+}
+
+const TWO: &str = r##"<slides>{"slides": [
+  {"layout": "title", "title": "The northern lights", "body": ["What makes the sky glow"], "notes": "Welcome.",
+   "background": {"picture": "Green aurora over a snowy forest at night"}},
+  {"layout": "titleAndContent", "title": "The Sun sends the particles", "body": "Solar wind\nEarth's magnetic field",
+   "background": {"gradient": ["#0b1f3a", "#1E5AA8"], "angle": 135}}
+]}</slides>"##;
+
+#[test]
+fn slides_are_read_with_their_backgrounds() {
+    let fake = Fake::answering(&[TWO]);
+    let outline = vec!["The northern lights".to_owned(), "The Sun sends the particles".to_owned()];
+    let got = slides(&fake, Some(&key()), &brief(2, true), &outline).unwrap();
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].layout.as_deref(), Some("title"));
+    assert_eq!(got[0].background, Some(Background::Picture("Green aurora over a snowy forest at night".into())));
+    assert_eq!(got[1].body, ["Solar wind", "Earth's magnetic field"]);
+    assert_eq!(got[1].background, Some(Background::Gradient { from: "#0B1F3A".into(), to: "#1E5AA8".into(), angle: 135 }));
+    let prompt = &fake.prompts.lock().unwrap()[0];
+    assert!(prompt.system.contains("picture"), "pictures are offered when asked for");
+    assert!(prompt.system.contains("#0B1F3A"), "the theme colours are passed on");
+}
+
+#[test]
+fn pictures_nobody_asked_for_are_left_out() {
+    let got = reply::slides(TWO, 2, false).unwrap();
+    assert_eq!(got[0].background, None);
+    assert!(!prompt::slides(&brief(2, false), &["a".into(), "b".into()]).system.contains("\"picture\""));
+}
+
+#[test]
+fn the_wrong_number_of_slides_or_a_missing_title_is_refused() {
+    assert!(matches!(reply::slides(TWO, 3, true), Err(Error::BadReply(_))));
+    let untitled = r#"<slides>{"slides": [{"title": "  ", "body": []}]}</slides>"#;
+    assert!(matches!(reply::slides(untitled, 1, true), Err(Error::BadReply(_))));
+    let broken = r#"<slides>{"slides": [</slides>"#;
+    assert!(matches!(reply::slides(broken, 1, true), Err(Error::BadReply(_))));
+}
+
+#[test]
+fn bad_colours_and_unknown_layouts_are_dropped() {
+    let text = r#"<slides>[{"layout": "fancy", "title": "T", "background": {"color": "blue"}}]</slides>"#;
+    let got = reply::slides(text, 1, true).unwrap();
+    assert_eq!(got[0].layout, None);
+    assert_eq!(got[0].background, None);
+}
+
+#[test]
+fn an_edit_shows_the_slide_and_returns_one() {
+    let current = SlideSpec { title: "Old title".into(), body: vec!["one".into()], ..SlideSpec::default() };
+    let fake = Fake::answering(&[r##"<slides>{"slides": [{"title": "New title", "body": ["one", "two"], "background": {"color": "#112233"}}]}</slides>"##]);
+    let got = edit(&fake, Some(&key()), &current, "Add a second point and darken it", false, &[]).unwrap();
+    assert_eq!(got.title, "New title");
+    assert_eq!(got.background, Some(Background::Color("#112233".into())));
+    let prompt = &fake.prompts.lock().unwrap()[0];
+    assert!(prompt.user.contains("Old title") && prompt.user.contains("<instruction>Add a second point"));
+}
+
+#[test]
+fn pictures_are_drawn_only_for_slides_that_want_one() {
+    let fake = Fake::default();
+    let mut specs = reply::slides(TWO, 2, true).unwrap();
+    let mut heard = vec![];
+    draw_pictures(&fake, Some(&key()), &mut specs, (1536, 864), |d, of| heard.push((d, of))).unwrap();
+    assert_eq!(heard, [(1, 1)]);
+    assert!(matches!(specs[0].background, Some(Background::Drawn(_))));
+    assert!(matches!(specs[1].background, Some(Background::Gradient { .. })));
+    assert_eq!(fake.pictures.lock().unwrap()[0].1, 1536);
+}
+
+#[test]
+fn pictures_need_the_openai_key() {
+    let mut specs = reply::slides(TWO, 2, true).unwrap();
+    assert_eq!(draw_pictures(&Fake::default(), None, &mut specs, (1536, 864), |_, _| {}), Err(Error::NoKey));
+    // No pictures, no key needed.
+    let mut plain = reply::slides(TWO, 2, false).unwrap();
+    assert_eq!(draw_pictures(&Fake::default(), None, &mut plain, (1536, 864), |_, _| {}), Ok(()));
+}
+
+#[test]
+fn a_drawn_slide_goes_to_assistant_apply_as_base64() {
+    let spec = SlideSpec { title: "T".into(), background: Some(Background::Drawn(vec![1, 2, 3])), ..SlideSpec::default() };
+    let v = spec.to_apply(|b| format!("b64:{}", b.len()));
+    assert_eq!(v["background"]["picture"], "b64:3");
+    let undrawn = SlideSpec { title: "T".into(), background: Some(Background::Picture("x".into())), ..SlideSpec::default() };
+    assert!(undrawn.to_apply(|_| String::new()).get("background").is_none());
+}
+
+#[test]
+fn picture_sizes_follow_the_slide_and_openais_rules() {
+    for (w, h) in [(16.0, 9.0), (4.0, 3.0), (1.0, 1.0), (10.0, 1.0), (0.0, 0.0)] {
+        let (pw, ph) = picture_size(w, h);
+        assert_eq!(pw % 16, 0);
+        assert_eq!(ph % 16, 0);
+        let px = pw as u64 * ph as u64;
+        assert!((655_360..=8_294_400).contains(&px), "{pw}x{ph}");
+        let r = pw as f64 / ph as f64;
+        assert!((1.0 / 3.0..=3.0).contains(&r), "{pw}x{ph}");
+    }
+    assert_eq!(picture_size(16.0, 9.0), (1536, 864));
+}
+
+#[test]
+fn a_secret_is_never_printed() {
+    assert_eq!(format!("{:?}", key()), "Secret(…)");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod live_replies {
+    use super::super::live::{picture_body, picture_reply};
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_picture_request_names_the_model_size_and_quality() {
+        let body = picture_body("A calm lake", 1536, 864);
+        assert_eq!(body["model"], live::IMAGE_MODEL);
+        assert_eq!(body["size"], "1536x864");
+        assert_eq!(body["quality"], "medium");
+        assert!(body["prompt"].as_str().unwrap().ends_with("A calm lake"));
+    }
+
+    #[test]
+    fn picture_replies_are_read_or_explained() {
+        // "\x89PNG\r\n\x1a\n" in base64.
+        let ok = json!({"data": [{"b64_json": "iVBORw0KGgo="}]});
+        assert_eq!(picture_reply(200, &ok).unwrap()[..4], [0x89, b'P', b'N', b'G']);
+        assert_eq!(picture_reply(401, &json!({})), Err(Error::Unauthorised));
+        assert_eq!(picture_reply(429, &json!({})), Err(Error::RateLimited));
+        assert_eq!(picture_reply(400, &json!({"error": {"code": "moderation_blocked"}})), Err(Error::Refused));
+        assert!(matches!(picture_reply(200, &json!({"data": []})), Err(Error::BadReply(_))));
+        assert!(matches!(picture_reply(200, &json!({"data": [{"b64_json": "%%%"}]})), Err(Error::BadReply(_))));
+    }
+}
