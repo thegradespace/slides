@@ -522,6 +522,25 @@ fn outline_roundtrip() {
     assert!(o.contains("Intro\n\tPoint one\n\t\tSub point\nSecond"), "{o}");
 }
 
+/// A deck saved as Markdown reads back as the same slides: titles as headings, bullets nested by
+/// level, and a slide without a title still a slide.
+#[test]
+fn markdown_export_reads_back_slide_for_slide() {
+    let mut p = defaults::blank_presentation(defaults::WIDE, Default::default(), false);
+    outline_to_slides(&mut p, "Our science trip\n\tLeave at 8:30\n\t\tBring a coat\nWhat we will see\n\tRockets");
+    let md = slides_to_markdown(&p);
+    assert!(md.starts_with("# Our science trip\n\n- Leave at 8:30\n  - Bring a coat\n\n# What we will see\n\n- Rockets\n"), "{md}");
+    let mut back = defaults::blank_presentation(defaults::WIDE, Default::default(), false);
+    assert_eq!(markdown_to_slides(&mut back, &md), 2);
+    assert_eq!(slides_to_outline(&back), slides_to_outline(&p));
+
+    let mut untitled = defaults::blank_presentation(defaults::WIDE, Default::default(), false);
+    outline_to_slides(&mut untitled, "\nSecond");
+    let md = slides_to_markdown(&untitled);
+    let mut back = defaults::blank_presentation(defaults::WIDE, Default::default(), false);
+    assert_eq!(markdown_to_slides(&mut back, &md), untitled.slides.len(), "{md}");
+}
+
 #[test]
 fn outline_keeps_leading_dash_text() {
     let mut p = defaults::blank_presentation(defaults::WIDE, Default::default(), false);

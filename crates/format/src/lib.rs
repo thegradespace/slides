@@ -489,6 +489,60 @@ pub fn markdown_to_slides(p: &mut Presentation, text: &str) -> usize {
     add_outline_slides(p, slides)
 }
 
+/// The deck as Markdown: a `#` heading per slide with its title (a bare `#` for a slide without
+/// one, so it stays a slide when read back), body paragraphs as `-` bullets nested two spaces per
+/// level, and tables as Markdown tables. [`markdown_to_slides`] reads it back slide for slide.
+pub fn slides_to_markdown(p: &Presentation) -> String {
+    let one_line = |s: &str| s.replace(['\u{b}', '\n'], " ").trim().to_string();
+    let mut out = String::new();
+    for s in &p.slides {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        let title = one_line(&s.title());
+        out.push('#');
+        if !title.is_empty() {
+            out.push(' ');
+            out.push_str(&title);
+        }
+        out.push('\n');
+        let mut body = String::new();
+        for sh in &s.shapes {
+            if sh.ph_type().is_some_and(|k| k.is_title() || k.is_footer_kind()) {
+                continue;
+            }
+            if let Some(t) = &sh.text {
+                for para in t.paragraphs.iter().filter(|para| !para.is_empty()) {
+                    let text = one_line(&para.text());
+                    if !text.is_empty() {
+                        body.push_str(&"  ".repeat(usize::from(para.level)));
+                        body.push_str("- ");
+                        body.push_str(&text);
+                        body.push('\n');
+                    }
+                }
+            }
+            if let ShapeKind::Table(t) = &sh.kind {
+                body.push('\n');
+                for (i, row) in t.rows.iter().enumerate() {
+                    let cells: Vec<String> = row.cells.iter().map(|c| one_line(&c.text.text()).replace('|', "\\|")).collect();
+                    body.push_str(&format!("| {} |\n", cells.join(" | ")));
+                    if i == 0 {
+                        body.push_str(&format!("|{}\n", " --- |".repeat(cells.len())));
+                    }
+                }
+                body.push('\n');
+            }
+        }
+        if !body.trim().is_empty() {
+            out.push('\n');
+            out.push_str(body.trim_end());
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// The deck as outline text (titles unindented, body paragraphs tab-indented by level).
 pub fn slides_to_outline(p: &Presentation) -> String {
     let mut out = String::new();

@@ -66,7 +66,11 @@ fn main() {
     let look = deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size };
     let charted = edit(&Live, claude.as_ref(), &specs[1], "Add a column chart of clear nights seen: October 4, November 7, December 9", &look)
         .unwrap_or_else(|e| panic!("edit with a chart: {e}"));
-    println!("chart edit ({:.1}s): {:?}", started.elapsed().as_secs_f32(), charted.items.iter().map(deckcraft_assistant::Item::label).collect::<Vec<_>>());
+    println!(
+        "chart edit ({:.1}s): {:?}",
+        started.elapsed().as_secs_f32(),
+        charted.items.iter().map(deckcraft_assistant::Item::label).collect::<Vec<_>>()
+    );
     assert!(charted.items.iter().any(|i| matches!(i, deckcraft_assistant::Item::Chart { .. })), "a chart was added");
     let deck: Vec<(usize, deckcraft_assistant::SlideSpec)> = specs.iter().cloned().enumerate().collect();
     let revised = deckcraft_assistant::revise(&Live, claude.as_ref(), &deck, "Shorter bullets everywhere, at most six words each", &look)
