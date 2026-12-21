@@ -11,7 +11,7 @@ const HOST_TOKEN: &str = "x-host-token";
 
 pub struct Http;
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(8)))
         .timeout_recv_response(Some(Duration::from_secs(10)))

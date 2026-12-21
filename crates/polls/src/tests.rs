@@ -104,7 +104,8 @@ fn a_poll_runs_against_a_real_server() {
     assert_eq!(Http.tally(&base, &live).unwrap(), Tally { open: true, revealed: false, counts: vec![0, 0, 0], voters: 0 });
     // Three phones answer; one changes its mind.
     let phone = |voter: &str, option: usize| {
-        let status = ureq::post(format!("{base}/api/polls/{}/vote", live.code))
+        let status = crate::live::agent()
+            .post(format!("{base}/api/polls/{}/vote", live.code))
             .send_json(json!({"voter": voter, "option": option}))
             .map(|r| r.status().as_u16());
         assert_eq!(status.ok(), Some(200), "vote by {voter}");
