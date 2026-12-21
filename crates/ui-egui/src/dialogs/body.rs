@@ -149,27 +149,34 @@ fn dlg_header_footer(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let label = rows.iter().find(|(k, _)| *k == fmt).map(|(_, s)| s.clone()).unwrap_or_else(|| fmt.clone());
     ui.add_enabled_ui(date && automatic, |ui| {
         ui.horizontal(|ui| {
-            ui.label("  Format:");
-            egui::ComboBox::from_id_salt("hf-date-format").selected_text(label).width(200.0).show_ui(ui, |ui| {
-                for (kind, sample) in &rows {
-                    if ui.selectable_label(fmt == *kind, sample).clicked() {
-                        d.fields.insert("dateFormat".into(), (*kind).to_string());
+            let name = ui.label("  Format:");
+            // The label names the list for a screen reader.
+            egui::ComboBox::from_id_salt("hf-date-format")
+                .selected_text(label)
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for (kind, sample) in &rows {
+                        if ui.selectable_label(fmt == *kind, sample).clicked() {
+                            d.fields.insert("dateFormat".into(), (*kind).to_string());
+                        }
                     }
-                }
-            });
+                })
+                .response
+                .labelled_by(name.id);
         });
     });
     let num_on = check(ui, d, "Slide number", "num", hf.slide_number);
     let foot = check(ui, d, "Footer", "footer", hf.footer);
     field(ui, d, "  Footer text:", "footerText", &hf.footer_text);
     let hide = check(ui, d, "Don't show on title slide", "hide", hf.hide_on_title);
-    ui.add_space(6.0);
     let mut apply_all = false;
     let mut apply = false;
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        apply_all = ui.button("Apply to All").clicked();
-        apply = ui.button("Apply").clicked();
-        if ui.button("Cancel").clicked() {
+    super::button_row(ui, |ui| {
+        let t = crate::theme::Tokens::get(ui.ctx());
+        let size = vec2(84.0, super::BUTTON_HEIGHT);
+        apply_all = ui.add(egui::Button::new(egui::RichText::new("Apply to All").color(t.accent_text)).fill(t.accent).min_size(size)).clicked();
+        apply = ui.add(egui::Button::new("Apply").min_size(size)).clicked();
+        if ui.add(egui::Button::new("Cancel").min_size(size)).clicked() {
             d.fields.insert("cancel".into(), "1".into());
         }
     });
@@ -296,7 +303,7 @@ fn dlg_quit(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     let what = if names.len() == 1 { format!("“{}”", names[0]) } else { format!("{} presentations", names.len()) };
     ui.label(egui::RichText::new(format!("Do you want to save the changes you made to {what}?")).strong());
     ui.label("Your changes will be lost if you don't save them.");
-    ui.add_space(8.0);
+    super::footer_starts(ui);
     let mut done = false;
     ui.horizontal(|ui| {
         let t = Tokens::get(ui.ctx());
@@ -329,7 +336,7 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     let Some(name) = app.session.active().map(|d| d.title()) else { return true };
     ui.label(egui::RichText::new(format!("Do you want to save the changes you made to “{name}”?")).strong());
     ui.label("Your changes will be lost if you don't save them.");
-    ui.add_space(8.0);
+    super::footer_starts(ui);
     let mut done = false;
     ui.horizontal(|ui| {
         let t = Tokens::get(ui.ctx());

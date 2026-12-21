@@ -752,9 +752,10 @@ fn preferences_cancel_restores_the_settings_done_keeps_them() {
     assert_ne!(s.session.prefs.snap_to_grid, before.snap_to_grid, "Done keeps snap to grid");
 }
 
-/// About dialog: Close and Cancel each close the dialog.
+/// About dialog: the Close button and the cross in its corner each close it. It has nothing to
+/// cancel, so it has no Cancel button.
 #[test]
-fn about_dialog_close_and_cancel_close_it() {
+fn about_dialog_close_and_the_cross_close_it() {
     use egui_kittest::kittest::Queryable;
     let mut harness =
         egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
@@ -769,12 +770,13 @@ fn about_dialog_close_and_cancel_close_it() {
     harness.run_steps(2);
     assert!(harness.state().dialog.is_some());
     harness
-        .query_all_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, "Close window")
         .next()
-        .unwrap_or_else(|| panic!("no Cancel button in About dialog"))
-        .click_accesskit();
+        .unwrap_or_else(|| panic!("no close cross in About dialog"))
+        .click();
     harness.run_steps(2);
-    assert!(harness.state().dialog.is_none(), "Cancel closes About dialog");
+    assert!(harness.state().dialog.is_none(), "the cross closes About dialog");
+    assert!(harness.query_by_label("Cancel").is_none(), "About has nothing to cancel");
 
     harness.state_mut().run("app.about", json!({})).unwrap();
     harness.run_steps(2);

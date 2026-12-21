@@ -157,6 +157,8 @@ fn tabs_dialog_sets_clears_and_applies_on_ok() {
     }
     // Nothing changes until OK.
     assert_eq!(ruler(&mut h)["tabs"].as_array().unwrap().len(), 1);
+    // The new row makes the dialog taller, and it re-centres: let it settle before clicking.
+    h.run_steps(3);
     h.query_all_by_label("Clear").next().expect("a Clear button per stop").click();
     h.run_steps(2);
     h.get_by_label("OK").click();

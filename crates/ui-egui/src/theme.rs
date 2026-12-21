@@ -186,6 +186,10 @@ impl Tokens {
     pub fn scrim(&self) -> Color32 {
         Color32::from_black_alpha(if self.dark { 150 } else { 90 })
     }
+    /// The shaded band a dialog's buttons sit in, under its card.
+    pub fn footer_band(&self) -> Color32 {
+        if self.dark { rgb(0x0b0d19) } else { rgb(0xe9ebf3) }
+    }
     /// A dialog's edge: 3:1 at least against the card it encloses.
     pub fn dialog_edge(&self) -> Color32 {
         if self.dark { rgb(0x6b7296) } else { rgb(0x868ca6) }

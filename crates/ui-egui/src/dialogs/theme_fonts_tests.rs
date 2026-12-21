@@ -50,7 +50,7 @@ fn customize_fonts_opens_from_the_design_tab() {
     let _ = h.get_by_label("Save");
     let _ = h.get_by_label("Cancel");
     let save = h.get_by_label("Save").rect();
-    let win = h.get_by_label("Create New Theme Fonts").rect();
+    let win = h.get_by_role_and_label(egui::accesskit::Role::Window, "Create New Theme Fonts").rect();
     assert!(win.contains(save.center()), "Save {save:?} is outside the dialog window {win:?}");
     h.get_by_label("Save").click();
     h.run_steps(2);
