@@ -25,6 +25,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$TARGET/deckcraft" "$APP/Contents/MacOS/Gradespace Slides"
 cp "$TARGET/deckcraft-cli" "$APP/Contents/MacOS/deckcraft-cli"
 cp "$ROOT/assets/app-icon/deckcraft.icns" "$APP/Contents/Resources/GradespaceSlides.icns"
+# The fallback fonts built into the app (craft-fonts) are under the SIL Open Font License, which
+# asks that its text travels with them: one OFL-<family>.txt for each. The fonts come from
+# CRAFT_FONTS_DIR, or from the checkout beside this repository that .cargo/config.toml names.
+FONTS="${CRAFT_FONTS_DIR:-}"
+if [[ -z "$FONTS" && -d "$ROOT/../craft-fonts/fonts" ]] && grep -qs CRAFT_FONTS_DIR "$ROOT/.cargo/config.toml"; then FONTS="$ROOT/../craft-fonts"; fi
+if [[ -n "$FONTS" ]]; then
+  for f in "$FONTS"/fonts/*/OFL.txt; do
+    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/OFL-$(basename "$(dirname "$f")").txt"; fi
+  done
+fi
 for doc in NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md; do cp "$ROOT/$doc" "$APP/Contents/Resources/$doc"; done
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
