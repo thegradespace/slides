@@ -745,6 +745,18 @@ mod screens {
         (!name.trim().is_empty()).then_some(name)
     }
 
+    /// Whether this is the Mac's own panel, so Automatic can keep the slides off it.
+    #[cfg(target_os = "macos")]
+    fn built_in(m: &winit::monitor::MonitorHandle) -> bool {
+        use winit::platform::macos::MonitorHandleExtMacOS;
+        objc2_core_graphics::CGDisplayIsBuiltin(m.native_id())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn built_in(_: &winit::monitor::MonitorHandle) -> bool {
+        false
+    }
+
     #[cfg(not(target_os = "macos"))]
     fn known_name(_x: f64, _width: f64, _height: f64) -> Option<String> {
         None
@@ -766,7 +778,7 @@ mod screens {
                 if out.iter().any(|s| s.name == name) {
                     name = format!("{name} ({})", i + 1);
                 }
-                out.push(Screen { name, rect, here: here.as_ref() == Some(&m) });
+                out.push(Screen { name, rect, here: here.as_ref() == Some(&m), built_in: built_in(&m) });
             }
             out
         }

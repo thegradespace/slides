@@ -677,13 +677,16 @@ pub enum Swap {
 pub const INSET: egui::Vec2 = egui::vec2(60.0, 60.0);
 
 /// Chooses the screens for a show. `wanted` is Slide Show › Monitor (empty for Automatic).
-/// With Presenter View and two or more screens, the slides go on the wanted screen, or else on
-/// the first screen the window is not on, and Presenter View on the window's screen (or the next
-/// one, when the slides take that). `None` when there is nothing to move.
+/// Automatic puts the slides on the monitor plugged into a laptop, never on the laptop's own
+/// screen, wherever the window is and with or without Presenter View. Where no screen is known to
+/// be the computer's own, the slides go on the first screen the window is not on when Presenter
+/// View is on, and stay put otherwise. Presenter View takes the window's screen (or the next one,
+/// when the slides take that). `None` when there is nothing to move.
 pub fn place(screens: &[crate::services::Screen], wanted: &str, presenter: bool) -> Option<Placement> {
     let here = screens.iter().find(|s| s.here).or(screens.first())?;
     let named = (!wanted.is_empty()).then(|| screens.iter().find(|s| s.name == wanted)).flatten();
-    let audience = match named {
+    let external = screens.iter().any(|s| s.built_in).then(|| screens.iter().find(|s| !s.built_in)).flatten();
+    let audience = match named.or(external) {
         Some(s) => s,
         None if presenter && screens.len() >= 2 => screens.iter().find(|s| !s.here)?,
         None => return None,

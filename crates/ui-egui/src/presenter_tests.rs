@@ -41,11 +41,21 @@ struct TwoScreens {
 }
 
 fn laptop() -> crate::Screen {
-    crate::Screen { name: "Color LCD".into(), rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 832.0)), here: true }
+    crate::Screen {
+        name: "Color LCD".into(),
+        rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 832.0)),
+        here: true,
+        built_in: true,
+    }
 }
 
 fn benq() -> crate::Screen {
-    crate::Screen { name: "BenQ GW2470".into(), rect: egui::Rect::from_min_size(egui::pos2(1280.0, -200.0), egui::vec2(1920.0, 1080.0)), here: false }
+    crate::Screen {
+        name: "BenQ GW2470".into(),
+        rect: egui::Rect::from_min_size(egui::pos2(1280.0, -200.0), egui::vec2(1920.0, 1080.0)),
+        here: false,
+        built_in: false,
+    }
 }
 
 impl crate::Screens for TwoScreens {
@@ -94,6 +104,25 @@ fn the_monitor_chosen_takes_the_slides_and_presenter_view_takes_the_other() {
     app.ui.show_monitor = "Projector".into();
     app.start_show(0, false);
     assert_eq!(app.show.as_ref().unwrap().place.as_ref().unwrap().audience, benq().rect);
+}
+
+/// John, 2026-12-21: "as default the slide presentation screen is meant to be on the monitor
+/// screen not the mac's screen". Wherever the window starts, and without Presenter View too.
+#[test]
+fn automatic_puts_the_slides_on_the_monitor_not_the_laptop_screen() {
+    let on_monitor = vec![crate::Screen { here: false, ..laptop() }, crate::Screen { here: true, ..benq() }];
+    for presenter in [true, false] {
+        let place = crate::show::place(&on_monitor, "", presenter).expect("placed");
+        assert_eq!(place.audience, benq().rect, "window on the monitor, presenter view {presenter}");
+        assert_eq!(place.presenter, presenter.then(|| laptop().rect));
+        let place = crate::show::place(&[laptop(), benq()], "", presenter).expect("placed");
+        assert_eq!(place.audience, benq().rect, "window on the laptop, presenter view {presenter}");
+    }
+    // Two monitors on a desktop computer: neither is the computer's own, so nothing moves
+    // without Presenter View.
+    let desk = [crate::Screen { built_in: false, ..laptop() }, benq()];
+    assert!(crate::show::place(&desk, "", false).is_none());
+    assert_eq!(crate::show::place(&desk, "", true).unwrap().audience, benq().rect);
 }
 
 #[test]

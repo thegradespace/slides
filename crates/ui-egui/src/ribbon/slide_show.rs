@@ -90,8 +90,9 @@ fn monitor(app: &mut SlideApp, ui: &mut Ui) {
                 app.ui.show_monitor.clone()
             };
             egui::ComboBox::from_id_salt("show_monitor").selected_text(shown).width(170.0).show_ui(ui, |ui| {
-                ui.selectable_value(&mut app.ui.show_monitor, String::new(), "Automatic")
-                    .on_hover_text("With two screens, the slides go on the one Slides is not on, and Presenter View stays with you.");
+                ui.selectable_value(&mut app.ui.show_monitor, String::new(), "Automatic").on_hover_text(
+                    "With a monitor or projector connected, the slides go on it and Presenter View stays on this computer's own screen.",
+                );
                 for s in &screens {
                     let label = if s.here { format!("{} (this screen)", s.name) } else { s.name.clone() };
                     ui.selectable_value(&mut app.ui.show_monitor, s.name.clone(), label);

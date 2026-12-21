@@ -89,6 +89,9 @@ pub struct Screen {
     pub rect: egui::Rect,
     /// The main window is on this screen.
     pub here: bool,
+    /// The computer's own screen (a laptop's panel), where the host can tell. Automatic keeps the
+    /// slides off it when another screen is connected.
+    pub built_in: bool,
 }
 
 /// The host's screens and the main window's place among them.
