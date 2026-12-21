@@ -40,6 +40,42 @@ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
         }
     });
     group(ui, |ui| {
+        let r = big_button(ui, Icon::Chart, "Poll", enabled(app, "insert.poll"))
+            .on_hover_text("A question your audience answers on their phones during the show");
+        egui::Popup::menu(&r).show(|ui| {
+            if ui.button("New Poll or Quiz…").clicked() {
+                app.dialog = Some(crate::dialogs::Dialog::new("poll"));
+                ui.close();
+            }
+            let is_poll = app
+                .session
+                .active()
+                .is_some_and(|s| s.doc.slides.get(s.selection.slide).is_some_and(|sl| deckcraft_engine::cmd::poll::poll_of(sl).is_some()));
+            if is_poll {
+                if ui.button("Stop This Slide Being a Poll").clicked() {
+                    run(app, "poll.set", json!({"on": false}));
+                    ui.close();
+                }
+            } else if ui
+                .add_enabled(enabled(app, "poll.set"), egui::Button::new("Make This Slide a Poll"))
+                .on_hover_text("The slide's title is the question and each line of its text is an answer")
+                .clicked()
+            {
+                if let Err(e) = app.run("poll.set", json!({})) {
+                    app.set_status(e);
+                }
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Polls Server…").clicked() {
+                let mut d = crate::dialogs::Dialog::new("preferences");
+                d.fields.insert("page".into(), "polls".into());
+                app.dialog = Some(d);
+                ui.close();
+            }
+        });
+    });
+    group(ui, |ui| {
         let r = big_button(ui, Icon::Table, "Table", enabled(app, "insert.table"));
         egui::Popup::menu(&r).show(|ui| {
             if let Some((rr, cc)) = table_grid_picker(ui) {

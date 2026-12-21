@@ -1,0 +1,19 @@
+[package]
+name = "deckcraft-polls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gradespace Slides live polls: the client for a Gradespace Polls server, and the join code as a QR code"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The join address as a QR code. Only the encoder: Slides draws the squares itself.
+qrcode = { version = "0.14", default-features = false }
+
+# Nothing here reaches the network in a browser build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "gzip", "platform-verifier", "json"] }

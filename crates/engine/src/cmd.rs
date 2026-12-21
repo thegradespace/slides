@@ -20,6 +20,7 @@ pub mod merge;
 pub mod my_templates;
 pub mod picture_style;
 pub mod points;
+pub mod poll;
 pub mod recolor;
 pub mod reuse;
 pub mod review;
@@ -186,6 +187,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(design::specs());
         v.extend(ideas::specs());
         v.extend(directions::specs());
+        v.extend(poll::specs());
         v.extend(transition::specs());
         v.extend(animation::specs());
         v.extend(table::specs());

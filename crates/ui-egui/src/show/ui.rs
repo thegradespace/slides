@@ -116,6 +116,11 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
             }
         }
     }
+    if std::mem::take(&mut show.poll_key) && !show.ended {
+        let server = app.session.prefs.polls_server.clone();
+        app.polls.key(&doc, show.state.slide, &server, &ctx);
+    }
+    show.poll_note = if show.ended { None } else { app.polls.note(&doc, show.state.slide) };
     let (clicked, secondary, moved) = ctx.input(|i| (i.pointer.primary_clicked(), i.pointer.secondary_clicked(), i.pointer.delta().length() > 0.0));
     if moved {
         show.last_move = now;
@@ -676,6 +681,7 @@ fn draw_slide(app: &mut SlideApp, ui: &mut Ui, show: &mut Show, f: &Fr, painter:
             let (framed, full_screen) = draw_videos(app, show, f, &sl, painter, &tex);
             draw_overlay(show, f, &sl, painter, &framed, full_screen);
             draw_media_controls(app, ui, show, f, &sl, painter);
+            app.polls.paint(painter, srect, f.doc, show.state.slide);
         }
         if sl.animating {
             ctx.request_repaint();
@@ -825,6 +831,7 @@ fn finish(app: &mut SlideApp, mut show: Show, f: &Fr, keep: bool) {
             host.close();
         }
         app.media.stop_owned(crate::media::Owner::Show);
+        app.polls.end_all();
         if !show.reading {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }

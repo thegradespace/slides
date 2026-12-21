@@ -40,6 +40,7 @@ deckcraft-mcp = { path = "crates/mcp" }
 deckcraft-ui-egui = { path = "crates/ui-egui" }
 deckcraft-media = { path = "crates/media" }
 deckcraft-assistant = { path = "crates/assistant" }
+deckcraft-polls = { path = "crates/polls" }
 
 # foundation
 kurbo = { version = "0.13", features = ["serde"] }

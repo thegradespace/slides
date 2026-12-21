@@ -53,6 +53,7 @@ impl SlideApp {
             squiggles: Default::default(),
             dialog: None,
             assistant: Default::default(),
+            polls: Default::default(),
             thesaurus_query: String::new(),
             show: None,
             window_back: None,

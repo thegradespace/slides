@@ -25,6 +25,7 @@ use super::{Dialog, SlideApp, Tokens, Ui, Value, buttons, check, field, field_of
 pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     match d.id.as_str() {
         "table" => dlg_table(app, ui, d),
+        "poll" => super::poll::dlg_poll(app, ui, d),
         "slideSize" => dlg_slide_size(app, ui, d),
         "sizePosition" => size_position_dialog(app, ui, d),
         "headerFooter" => dlg_header_footer(app, ui, d),

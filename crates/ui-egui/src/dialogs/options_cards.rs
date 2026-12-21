@@ -34,6 +34,7 @@ enum Control {
     AutoCorrectOptions,
     ClaudeKey,
     OpenAiKey,
+    PollsServer,
 }
 
 /// One setting: its label, a help line, extra search words.
@@ -172,6 +173,23 @@ pub(super) const PAGES: &[Page] = &[
                 }],
             },
         ],
+    },
+    Page {
+        id: "polls",
+        title: "Polls",
+        icon: Icon::Chart,
+        description: "Live polls and quizzes your audience answers on their phones during a show.",
+        groups: &[Group {
+            title: "Polls server",
+            rows: &[Row {
+                control: Control::PollsServer,
+                label: "Server address",
+                help: Some(
+                    "A poll's question and answers go to this server when you start it in a show, and are deleted when the show ends. Nothing else is sent.",
+                ),
+                keywords: "poll quiz vote live audience phones server address",
+            }],
+        }],
     },
 ];
 
@@ -352,7 +370,7 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
     // The name field and the slider have real labels that name them; other rows paint theirs, as
     // their control already carries the name.
     let label_rect = Rect::from_min_size(pos2(x, y), vec2(text_w, label_h));
-    let real = matches!(row.control, Control::Author | Control::InterfaceSize);
+    let real = matches!(row.control, Control::Author | Control::InterfaceSize | Control::PollsServer);
     let label_id = if real {
         let mut l = ui.new_child(UiBuilder::new().max_rect(label_rect.expand2(vec2(0.0, 2.0))).layout(Layout::left_to_right(Align::Center)));
         Some(l.label(egui::RichText::new(row.label).font(theme::font(13.5)).color(t.text)).id)
@@ -411,6 +429,12 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
         }
         Control::ClaudeKey => crate::assistant::key_row(app, &mut c, deckcraft_assistant::Provider::Claude),
         Control::OpenAiKey => crate::assistant::key_row(app, &mut c, deckcraft_assistant::Provider::OpenAi),
+        Control::PollsServer => {
+            let r = c.add(egui::TextEdit::singleline(&mut app.session.prefs.polls_server).hint_text("vote.example.org").desired_width(220.0));
+            if let Some(id) = label_id {
+                let _ = r.labelled_by(id);
+            }
+        }
         Control::Author => {
             let r = c.add(egui::TextEdit::singleline(&mut app.session.prefs.author).desired_width(220.0));
             if let Some(id) = label_id {
@@ -528,6 +552,7 @@ pub(super) fn reset_page(app: &mut SlideApp, page: &str) {
             prefs.smart_quotes = fresh.smart_quotes;
             prefs.autocorrect = fresh.autocorrect;
         }
+        "polls" => app.session.prefs.polls_server = fresh.polls_server,
         _ => {}
     }
 }

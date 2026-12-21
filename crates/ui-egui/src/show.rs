@@ -117,6 +117,10 @@ pub struct Show {
     /// The last trackpad flick or mouse-wheel notch, so one gesture turns one page.
     last_swipe: f64,
     pub ended: bool,
+    /// V was pressed (in either window): start this slide's poll, or close its voting.
+    pub(crate) poll_key: bool,
+    /// What Presenter View says about this slide's poll, when it is one.
+    pub(crate) poll_note: Option<String>,
     /// The slide whose media was last started (auto-play runs once per visit).
     media_slide: Option<usize>,
     /// The slide shown before the current one (the Last Slide Viewed action).
@@ -285,6 +289,8 @@ impl Show {
             last_move: 0.0,
             last_swipe: f64::NEG_INFINITY,
             ended: false,
+            poll_key: false,
+            poll_note: None,
             media_slide: None,
             last_viewed: None,
             links: None,

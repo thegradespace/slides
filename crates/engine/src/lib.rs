@@ -362,6 +362,8 @@ pub struct Prefs {
     /// The unit the rulers, the Format pane and the size dialogs show (Preferences); the deck
     /// itself always stores points.
     pub units: deckcraft_geom::Unit,
+    /// Options › Polls: the address of the Gradespace Polls server live polls use. Empty until set.
+    pub polls_server: String,
 }
 
 impl Default for Prefs {
@@ -386,6 +388,7 @@ impl Default for Prefs {
             undo_limit: 500,
             recovery_minutes: 1.0,
             units: deckcraft_geom::Unit::Inches,
+            polls_server: String::new(),
         }
     }
 }

@@ -111,7 +111,13 @@ fn current_master(doc: &Presentation, sel: &crate::Selection) -> usize {
 }
 
 fn new(s: &mut Session, p: &Value) -> Result<Value> {
-    s.edit(|doc, sel| {
+    s.edit(|doc, sel| insert_new(doc, sel, p))
+}
+
+/// Adds the slide `slide.new` describes and selects it. Shared with commands that make a slide
+/// and then dress it (a poll), so theirs is one undo step too.
+pub(super) fn insert_new(doc: &mut Presentation, sel: &mut crate::Selection, p: &Value) -> Result<Value> {
+    {
         let master = current_master(doc, sel);
         let layout = match p.get("layout") {
             Some(k) => find_layout(doc, k, master).ok_or_else(|| bad("slide.new", format!("no layout {k}")))?,
@@ -165,14 +171,14 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
         sel.text = None;
         sel.target = Target::Slides;
         Ok(json!({"index": at, "id": id}))
-    })
+    }
 }
 
 /// The placeholder a new slide's `body` goes into: the layout's main content placeholder.
 /// Prefers `idx="1"` (the content slot PowerPoint fills), then a full-size text placeholder over
 /// a `half`/`quarter` one, then a text placeholder over a picture/chart/table one; ties keep
 /// shape order, so a layout with a single body placeholder behaves as before.
-fn body_placeholder(shapes: &mut [deckcraft_model::Shape]) -> Option<&mut deckcraft_model::Shape> {
+pub(super) fn body_placeholder(shapes: &mut [deckcraft_model::Shape]) -> Option<&mut deckcraft_model::Shape> {
     use deckcraft_model::PhType;
     let rank = |sh: &deckcraft_model::Shape| {
         let ph = sh.ph.as_ref()?;

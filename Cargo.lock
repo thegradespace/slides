@@ -2180,6 +2180,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "deckcraft-polls"
+version = "0.20.0"
+dependencies = [
+ "qrcode",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "deckcraft-ppt"
 version = "0.20.0"
 dependencies = [
@@ -2267,6 +2277,7 @@ dependencies = [
  "deckcraft-geom",
  "deckcraft-media",
  "deckcraft-model",
+ "deckcraft-polls",
  "deckcraft-render",
  "deckcraft-text",
  "egui",
@@ -5733,6 +5744,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"

@@ -171,6 +171,7 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                 ui.label(egui::RichText::new(clock.clone()).size(16.0).color(Color32::from_gray(200)));
                 ui.add_space(20.0);
                 ui.label(egui::RichText::new(format!("Slide {} of {}", cur + 1, doc.slides.len())).size(16.0).color(Color32::from_gray(200)));
+                let poll_note = show.poll_note.clone();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if button(ui, "End Show").clicked() {
                         *keep = false;
@@ -180,6 +181,10 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                     }
                     if button(ui, "◀ Previous").clicked() {
                         actions.push(show.state.prev(doc));
+                    }
+                    if let Some(note) = &poll_note {
+                        ui.add_space(12.0);
+                        ui.add(egui::Label::new(egui::RichText::new(note).size(14.0).color(Color32::from_rgb(0x9c, 0xc0, 0xff))).truncate());
                     }
                 });
             });

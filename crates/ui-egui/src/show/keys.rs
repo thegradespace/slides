@@ -151,6 +151,7 @@ fn tool_key(show: &mut Show, k: egui::Key, m: egui::Modifiers, now: f64, present
         E => show.strokes.clear(),
         G if plain(m) => show.open_grid(presenter),
         Z if plain(m) => show.zoom_key(),
+        V if plain(m) => show.poll_key = true,
         T if plain(m) => show.timer.toggle(now),
         R if plain(m) => show.timer.reset(now),
         OpenBracket if plain(m) => show.nudge_notes(-NOTES_STEP),

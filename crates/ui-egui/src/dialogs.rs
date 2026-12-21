@@ -32,6 +32,7 @@ impl Dialog {
 pub(crate) fn title(id: &str) -> &'static str {
     match id {
         "table" => "Insert Table",
+        "poll" => "Insert Poll",
         "slideSize" => "Slide Size",
         "sizePosition" => "Size and Position",
         "headerFooter" => "Header and Footer",
@@ -259,6 +260,7 @@ mod language;
 mod options_cards;
 mod paragraph;
 mod photo_album;
+pub(crate) mod poll;
 mod preferences;
 mod size_position;
 mod slide_size;

@@ -34,6 +34,7 @@ pub mod eyedropper;
 pub mod flavor;
 pub mod framework;
 pub mod icons;
+pub mod live_poll;
 pub mod media;
 pub mod menus;
 pub mod opening;
@@ -251,6 +252,8 @@ pub struct SlideApp {
     /// The word looked up in the Thesaurus pane.
     pub thesaurus_query: String,
     pub show: Option<show::Show>,
+    /// The live polls started in the current show.
+    pub polls: live_poll::LivePolls,
     /// Where to put the main window back once a show that moved it has left full screen, and
     /// the frame the show ended on.
     pub(crate) window_back: Option<(egui::Pos2, u64)>,
@@ -501,6 +504,8 @@ mod huge_deck_tests;
 mod ime_tests;
 #[cfg(test)]
 mod last_color_tests;
+#[cfg(test)]
+mod live_poll_tests;
 #[cfg(test)]
 mod presenter_tests;
 #[cfg(test)]
