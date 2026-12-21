@@ -832,7 +832,9 @@ fn finish(app: &mut SlideApp, mut show: Show, f: &Fr, keep: bool) {
             host.close();
         }
         app.media.stop_owned(crate::media::Owner::Show);
-        app.polls.end_all();
+        if let Some(results) = app.polls.end_all() {
+            crate::poll_results::keep(app, &results);
+        }
         if !show.reading {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }

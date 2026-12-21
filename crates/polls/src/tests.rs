@@ -135,6 +135,7 @@ fn a_poll_runs_against_a_real_server() {
     let tally = Http.tally(&base, &live).unwrap();
     assert_eq!((tally.round, tally.counts.clone()), (2, vec![0, 1]));
     assert_eq!(board(&tally), vec![("AAA".to_owned(), 1), ("BBB".to_owned(), 1), ("CCC".to_owned(), 1)]);
+    assert_eq!(tally.everyone, tally.scores, "every player comes back too, for the results this computer keeps");
     Http.end(&base, &live).unwrap();
     assert!(matches!(Http.tally(&base, &live), Err(Error::Refused(_))), "the server has forgotten the poll");
 }

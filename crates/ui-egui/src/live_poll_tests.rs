@@ -65,6 +65,7 @@ impl Server for Fake {
             round: s.rounds.len() as u32 + 1,
             players: s.scores.len(),
             scores: s.scores.clone(),
+            everyone: s.scores.clone(),
         })
     }
     fn close(&self, _: &str, _: &Live, reveal: bool) -> Result<(), Error> {
@@ -309,11 +310,37 @@ fn a_quiz_keeps_one_code_for_the_show_and_the_scoreboard_slide_shows_the_scores(
     let panel = h.state().show.as_ref().and_then(|s| s.poll_panel.clone()).expect("the scoreboard has a panel");
     assert_eq!(panel.rows.iter().map(|r| (r.label.as_str(), r.figure.as_str())).collect::<Vec<_>>(), [("Ada", "2"), ("Ben", "1")]);
 
-    // Ending the show ends the one poll, once.
+    // What this computer keeps: each question as last counted, and the players.
+    let results = h.state().polls.results().expect("a show with votes has results");
+    assert_eq!(
+        results.rounds.iter().map(|r| (r.question.as_str(), r.counts.clone(), r.correct)).collect::<Vec<_>>(),
+        [("Capital of France?", vec![1, 0], Some(0)), ("2 + 2?", vec![0, 0, 0], Some(1))]
+    );
+    assert_eq!(results.players, [("Ada".to_owned(), 2), ("Ben".to_owned(), 1)]);
+
+    // Ending the show ends the one poll, once, and says where the results went.
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert_eq!(fake.0.lock().unwrap().ended, 1);
     assert_eq!(h.state().polls.scores(), None);
+    assert_eq!(h.state().polls.results(), None, "nothing is kept in the app after the show");
+    let said = h.state().toast.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+    assert!(said.starts_with("Poll results saved as “") && said.contains("results 20"), "{said}");
+}
+
+#[test]
+fn results_are_not_saved_when_the_option_is_off() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = quiz_show();
+    h.state_mut().session.prefs.save_poll_results = false;
+    press_v(&mut h);
+    fake.vote(0);
+    h.state_mut().polls.step_all();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!(fake.0.lock().unwrap().ended, 1);
+    assert!(h.state().toast.is_none(), "{:?}", h.state().toast.as_ref().map(|t| &t.text));
 }
 
 #[test]

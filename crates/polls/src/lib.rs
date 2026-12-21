@@ -88,6 +88,9 @@ pub struct Tally {
     pub players: usize,
     #[serde(default)]
     pub scores: Vec<Score>,
+    /// Every named player, best first: the presenter's computer keeps these as the results.
+    #[serde(default)]
+    pub everyone: Vec<Score>,
 }
 
 /// One line of the scoreboard.

@@ -60,6 +60,8 @@ struct Room {
     /// Ask players for a name: the presentation has a scoreboard slide.
     names: bool,
     scores: Vec<Score>,
+    /// Every named player, best first, for the results kept on this computer.
+    everyone: Vec<Score>,
     players: usize,
 }
 
@@ -140,6 +142,7 @@ fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>, ro
             {
                 let mut r = lock(room);
                 r.scores = t.scores.clone();
+                r.everyone = t.everyone.clone();
                 r.players = t.players;
             }
             let mut s = lock(shared);
@@ -196,7 +199,7 @@ pub struct PanelRow {
 impl Drop for LivePolls {
     /// The app closing mid-show still ends the poll.
     fn drop(&mut self) {
-        self.end_all();
+        let _ = self.end_all();
     }
 }
 
@@ -366,8 +369,44 @@ impl LivePolls {
         })
     }
 
+    /// What the show's polls came to, as last counted: each question that ran, in the order it
+    /// ran, and a quiz's players. `None` when no poll ran or nobody answered.
+    pub fn results(&self) -> Option<crate::poll_results::Results> {
+        let mut rounds: Vec<(u32, crate::poll_results::Round)> = self
+            .runs
+            .values()
+            .filter_map(|run| {
+                let s = lock(&run.shared);
+                let t = s.tally.as_ref()?;
+                s.live.as_ref()?;
+                Some((
+                    s.round,
+                    crate::poll_results::Round {
+                        question: run.spec.question.clone(),
+                        options: run.spec.options.clone(),
+                        counts: t.counts.clone(),
+                        correct: run.spec.correct,
+                        voters: t.voters,
+                    },
+                ))
+            })
+            .collect();
+        rounds.sort_by_key(|r| r.0);
+        if rounds.iter().all(|(_, r)| r.voters == 0) {
+            return None;
+        }
+        let room = lock(&self.room);
+        let players = if room.everyone.is_empty() { &room.scores } else { &room.everyone };
+        Some(crate::poll_results::Results {
+            rounds: rounds.into_iter().map(|r| r.1).collect(),
+            players: players.iter().map(|s| (s.name.clone(), s.points)).collect(),
+        })
+    }
+
     /// The show is over: its poll ends, and the server forgets it, its votes and its names.
-    pub fn end_all(&mut self) {
+    /// Returns the results as last counted, for this computer to keep.
+    pub fn end_all(&mut self) -> Option<crate::poll_results::Results> {
+        let results = self.results();
         for run in self.runs.values() {
             lock(&run.shared).end = true;
         }
@@ -382,6 +421,7 @@ impl LivePolls {
             }
         }
         self.base = None;
+        results
     }
 
     /// What Presenter View shows under slide `index`: the poll's bars as the audience sees

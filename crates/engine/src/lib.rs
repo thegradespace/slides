@@ -365,6 +365,8 @@ pub struct Prefs {
     /// Options › Polls: the address of the Gradespace Polls server live polls use. Gradespace's
     /// own ([`DEFAULT_POLLS_SERVER`]) unless changed; empty turns live polls off.
     pub polls_server: String,
+    /// Options › Polls: when a show ends, save its polls' results as a file on this computer.
+    pub save_poll_results: bool,
 }
 
 /// Gradespace's polls server, which a new installation uses. Nothing is sent to it until the
@@ -394,6 +396,7 @@ impl Default for Prefs {
             recovery_minutes: 1.0,
             units: deckcraft_geom::Unit::Inches,
             polls_server: DEFAULT_POLLS_SERVER.to_owned(),
+            save_poll_results: true,
         }
     }
 }

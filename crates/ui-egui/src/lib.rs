@@ -39,6 +39,7 @@ pub mod media;
 pub mod menus;
 pub mod opening;
 pub mod os_window;
+pub mod poll_results;
 pub mod presenter;
 pub mod ribbon;
 pub mod settings;

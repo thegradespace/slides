@@ -35,6 +35,7 @@ enum Control {
     ClaudeKey,
     OpenAiKey,
     PollsServer,
+    SavePollResults,
 }
 
 /// One setting: its label, a help line, extra search words.
@@ -179,17 +180,30 @@ pub(super) const PAGES: &[Page] = &[
         title: "Polls",
         icon: Icon::Chart,
         description: "Live polls and quizzes your audience answers on their phones during a show.",
-        groups: &[Group {
-            title: "Polls server",
-            rows: &[Row {
-                control: Control::PollsServer,
-                label: "Server address",
-                help: Some(
-                    "A poll's question and answers go to this server when you start it in a show, and are deleted when the show ends. Nothing else is sent. It is set to Gradespace's own server, vote.thegradespace.com; clear it to turn live polls off.",
-                ),
-                keywords: "poll quiz vote live audience phones server address",
-            }],
-        }],
+        groups: &[
+            Group {
+                title: "Polls server",
+                rows: &[Row {
+                    control: Control::PollsServer,
+                    label: "Server address",
+                    help: Some(
+                        "A poll's question and answers go to this server when you start it in a show, and are deleted when the show ends. Nothing else is sent. It is set to Gradespace's own server, vote.thegradespace.com; clear it to turn live polls off.",
+                    ),
+                    keywords: "poll quiz vote live audience phones server address",
+                }],
+            },
+            Group {
+                title: "Results",
+                rows: &[Row {
+                    control: Control::SavePollResults,
+                    label: "Save results when the show ends",
+                    help: Some(
+                        "Saves each question's votes, and a quiz's names and points, as a spreadsheet file beside your presentation. The file stays on this computer: the server keeps nothing once the show ends.",
+                    ),
+                    keywords: "poll quiz results scores names save keep file csv spreadsheet",
+                }],
+            },
+        ],
     },
 ];
 
@@ -401,6 +415,9 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
         Control::SmartQuotes => {
             switch(&mut c, &t, &mut app.session.prefs.smart_quotes, row.label);
         }
+        Control::SavePollResults => {
+            switch(&mut c, &t, &mut app.session.prefs.save_poll_results, row.label);
+        }
         Control::AutoCorrect => {
             switch(&mut c, &t, &mut app.session.prefs.autocorrect, row.label);
         }
@@ -556,7 +573,10 @@ pub(super) fn reset_page(app: &mut SlideApp, page: &str) {
             prefs.smart_quotes = fresh.smart_quotes;
             prefs.autocorrect = fresh.autocorrect;
         }
-        "polls" => app.session.prefs.polls_server = fresh.polls_server,
+        "polls" => {
+            app.session.prefs.polls_server = fresh.polls_server;
+            app.session.prefs.save_poll_results = fresh.save_poll_results;
+        }
         _ => {}
     }
 }
