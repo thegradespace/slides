@@ -44,6 +44,11 @@ winsafe = { version = "0.0.29", features = ["user", "shell"] }
 # GridCraft, PdfCraft and PhotoCraft) registers the handler (Objective-C interop needs unsafe, which
 # our workspace forbids) behind a safe API. Pinned exactly: review the diff before bumping.
 fmv-macos-events = "=0.1.0"
+# Gradespace Slides: the names people know their screens by ("BenQ GW2470", "Built-in Retina
+# Display") for Slide Show's Monitor list. winit only gives "Monitor #41059" on the Mac.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSScreen"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "NSArray"] }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # The connected screens and where the window sits among them, for Slide Show's Monitor choice.

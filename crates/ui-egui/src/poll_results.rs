@@ -118,6 +118,12 @@ fn documents() -> Option<PathBuf> {
     }
 }
 
+/// What the results file calls the presentation: a saved one by its file's name, since `title`
+/// can still be the "Presentation1" it was created as.
+fn shown_title(path: Option<&Path>, title: &str) -> String {
+    path.and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| title.to_string())
+}
+
 /// The show has ended: save its results on this computer (unless Options › Polls says not to)
 /// and say where they went, or why they could not be saved.
 pub fn keep(app: &mut SlideApp, results: &Results) {
@@ -128,7 +134,7 @@ pub fn keep(app: &mut SlideApp, results: &Results) {
     {
         let Some(now) = DateTime::now_local() else { return };
         let (path, title) = match app.session.active() {
-            Some(d) => (d.path.clone(), d.title.clone()),
+            Some(d) => (d.path.clone(), shown_title(d.path.as_deref().map(Path::new), &d.title)),
             None => (None, String::new()),
         };
         let Some(fallback) = documents() else {
@@ -227,5 +233,11 @@ mod tests {
         assert_eq!(unsaved, Path::new("/home/me/Documents/Quiz  week 3 4 results 2026-12-21 14.05.csv"));
         assert_eq!(file_path(None, "", docs, now, |_| false).unwrap(), Path::new("/home/me/Documents/Presentation results 2026-12-21 14.05.csv"));
         assert_eq!(file_path(None, "x", docs, now, |_| true), None);
+    }
+
+    #[test]
+    fn a_saved_presentation_is_named_after_its_file() {
+        assert_eq!(shown_title(Some(Path::new("/talks/Live check.pptx")), "Presentation1"), "Live check");
+        assert_eq!(shown_title(None, "Presentation1"), "Presentation1");
     }
 }

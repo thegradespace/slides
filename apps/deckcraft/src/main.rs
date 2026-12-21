@@ -728,6 +728,28 @@ mod screens {
 
     pub struct WinitScreens(pub std::sync::Arc<winit::window::Window>);
 
+    /// The name the system shows for the screen at this place ("BenQ GW2470", "Built-in Retina
+    /// Display"). winit's own name on the Mac is "Monitor #41059", which nobody can match to a
+    /// screen. Screens are matched by their left edge and size in points, which winit and AppKit
+    /// agree on (their vertical axes differ).
+    #[cfg(target_os = "macos")]
+    fn known_name(x: f64, width: f64, height: f64) -> Option<String> {
+        let mtm = objc2::MainThreadMarker::new()?;
+        let screens = objc2_app_kit::NSScreen::screens(mtm);
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        let found = screens.iter().find(|s| {
+            let f = s.frame();
+            near(f.origin.x, x) && near(f.size.width, width) && near(f.size.height, height)
+        })?;
+        let name = found.localizedName().to_string();
+        (!name.trim().is_empty()).then_some(name)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn known_name(_x: f64, _width: f64, _height: f64) -> Option<String> {
+        None
+    }
+
     impl Screens for WinitScreens {
         fn list(&self) -> Vec<Screen> {
             let here = self.0.current_monitor();
@@ -737,7 +759,9 @@ mod screens {
                 let at = m.position().to_logical::<f64>(scale);
                 let size = m.size().to_logical::<f64>(scale);
                 let rect = egui::Rect::from_min_size(egui::pos2(at.x as f32, at.y as f32), egui::vec2(size.width as f32, size.height as f32));
-                let mut name = m.name().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("Screen {}", i + 1));
+                let mut name = known_name(at.x, size.width, size.height)
+                    .or_else(|| m.name().filter(|n| !n.trim().is_empty() && !n.starts_with("Monitor #")))
+                    .unwrap_or_else(|| format!("Screen {}", i + 1));
                 // Two screens of the same model would read alike.
                 if out.iter().any(|s| s.name == name) {
                     name = format!("{name} ({})", i + 1);
