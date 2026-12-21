@@ -45,8 +45,14 @@ pub(crate) fn reply(status: u16, value: Value) -> Result<Value, Error> {
 }
 
 impl Server for Http {
-    fn create(&self, base: &str, spec: &Spec) -> Result<Live, Error> {
+    fn next(&self, base: &str, poll: &Live, spec: &Spec) -> Result<u32, Error> {
         let body = json!({"question": spec.question, "options": spec.options, "correct": spec.correct});
+        let value = read(agent().post(format!("{base}/api/polls/{}/next", poll.code)).header(HOST_TOKEN, &poll.token).send_json(body))?;
+        value.get("round").and_then(Value::as_u64).and_then(|r| u32::try_from(r).ok()).ok_or(Error::BadReply)
+    }
+
+    fn create(&self, base: &str, spec: &Spec, names: bool) -> Result<Live, Error> {
+        let body = json!({"question": spec.question, "options": spec.options, "correct": spec.correct, "names": names});
         let value = read(agent().post(format!("{base}/api/polls")).send_json(body))?;
         serde_json::from_value(value).map_err(|_| Error::BadReply)
     }

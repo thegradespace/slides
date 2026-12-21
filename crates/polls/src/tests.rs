@@ -53,7 +53,7 @@ fn a_slide_that_cannot_be_a_poll_says_why() {
 
 #[test]
 fn the_tally_gives_each_answers_share() {
-    let tally = Tally { open: true, revealed: false, counts: vec![3, 1, 0], voters: 4 };
+    let tally = Tally { open: true, counts: vec![3, 1, 0], voters: 4, ..Tally::default() };
     assert_eq!(tally.shares(), [0.75, 0.25, 0.0]);
     assert_eq!(Tally::default().shares(), Vec::<f32>::new());
     assert_eq!(Tally { counts: vec![0, 0], ..Tally::default() }.shares(), [0.0, 0.0], "no votes yet is not a division by zero");
@@ -99,14 +99,14 @@ fn a_poll_runs_against_a_real_server() {
     let Ok(url) = std::env::var("GS_POLLS_URL") else { return };
     let base = base_address(&url).unwrap();
     let spec = Spec { correct: Some(0), ..spec(&["Abrasion", "Deposition", "Transport"]) };
-    let live = Http.create(&base, &spec).unwrap();
+    let live = Http.create(&base, &spec, true).unwrap();
     assert_eq!(live.code.len(), 6);
-    assert_eq!(Http.tally(&base, &live).unwrap(), Tally { open: true, revealed: false, counts: vec![0, 0, 0], voters: 0 });
+    assert_eq!(Http.tally(&base, &live).unwrap(), Tally { open: true, counts: vec![0, 0, 0], round: 1, ..Tally::default() });
     // Three phones answer; one changes its mind.
     let phone = |voter: &str, option: usize| {
         let status = crate::live::agent()
             .post(format!("{base}/api/polls/{}/vote", live.code))
-            .send_json(json!({"voter": voter, "option": option}))
+            .send_json(json!({"voter": voter, "option": option, "name": voter[5..8].to_uppercase()}))
             .map(|r| r.status().as_u16());
         assert_eq!(status.ok(), Some(200), "vote by {voter}");
     };
@@ -122,7 +122,19 @@ fn a_poll_runs_against_a_real_server() {
     assert!(matches!(Http.close(&base, &stranger, true), Err(Error::Refused(_))));
     Http.close(&base, &live, true).unwrap();
     let tally = Http.tally(&base, &live).unwrap();
-    assert_eq!((tally.open, tally.revealed, tally.counts), (false, true, vec![2, 0, 1]));
+    assert_eq!((tally.open, tally.revealed, tally.counts.clone()), (false, true, vec![2, 0, 1]));
+    // The two on the right answer have a point each; names level on points are in name order.
+    let board = |tally: &Tally| tally.scores.iter().map(|s| (s.name.clone(), s.points)).collect::<Vec<_>>();
+    assert_eq!((tally.players, board(&tally)), (3, vec![("AAA".to_owned(), 1), ("CCC".to_owned(), 1), ("BBB".to_owned(), 0)]));
+    // The next slide's question goes in under the same code, and the points carry over.
+    let second = Spec { question: "2 + 2?".into(), options: vec!["3".into(), "4".into()], correct: Some(1) };
+    assert_eq!(Http.next(&base, &live, &second).unwrap(), 2);
+    assert!(matches!(Http.next(&base, &stranger, &second), Err(Error::Refused(_))));
+    phone("phonebbbbbbbbbbbbbbbb", 1);
+    Http.close(&base, &live, true).unwrap();
+    let tally = Http.tally(&base, &live).unwrap();
+    assert_eq!((tally.round, tally.counts.clone()), (2, vec![0, 1]));
+    assert_eq!(board(&tally), vec![("AAA".to_owned(), 1), ("BBB".to_owned(), 1), ("CCC".to_owned(), 1)]);
     Http.end(&base, &live).unwrap();
     assert!(matches!(Http.tally(&base, &live), Err(Error::Refused(_))), "the server has forgotten the poll");
 }

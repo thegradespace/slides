@@ -185,7 +185,7 @@ pub(super) const PAGES: &[Page] = &[
                 control: Control::PollsServer,
                 label: "Server address",
                 help: Some(
-                    "A poll's question and answers go to this server when you start it in a show, and are deleted when the show ends. Nothing else is sent.",
+                    "A poll's question and answers go to this server when you start it in a show, and are deleted when the show ends. Nothing else is sent. It is set to Gradespace's own server, vote.thegradespace.com; clear it to turn live polls off.",
                 ),
                 keywords: "poll quiz vote live audience phones server address",
             }],
@@ -430,7 +430,11 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
         Control::ClaudeKey => crate::assistant::key_row(app, &mut c, deckcraft_assistant::Provider::Claude),
         Control::OpenAiKey => crate::assistant::key_row(app, &mut c, deckcraft_assistant::Provider::OpenAi),
         Control::PollsServer => {
-            let r = c.add(egui::TextEdit::singleline(&mut app.session.prefs.polls_server).hint_text("vote.example.org").desired_width(220.0));
+            let r = c.add(
+                egui::TextEdit::singleline(&mut app.session.prefs.polls_server)
+                    .hint_text(deckcraft_engine::DEFAULT_POLLS_SERVER)
+                    .desired_width(220.0),
+            );
             if let Some(id) = label_id {
                 let _ = r.labelled_by(id);
             }

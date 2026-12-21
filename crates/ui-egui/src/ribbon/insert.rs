@@ -66,6 +66,14 @@ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
                 }
                 ui.close();
             }
+            if ui
+                .add_enabled(enabled(app, "insert.scoreboard"), egui::Button::new("Scoreboard Slide"))
+                .on_hover_text("Shows the quiz's scores during the show. With one in the presentation, players are asked for a name")
+                .clicked()
+            {
+                run(app, "insert.scoreboard", json!({}));
+                ui.close();
+            }
             ui.separator();
             if ui.button("Polls Server…").clicked() {
                 let mut d = crate::dialogs::Dialog::new("preferences");

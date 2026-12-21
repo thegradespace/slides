@@ -2,8 +2,13 @@
 //!
 //! A poll slide's question and answers go to a Gradespace Polls server when the slide is shown;
 //! the audience joins on their phones with a six-character code or a QR code, and Slides reads
-//! the counts back to draw on the slide. Only the question and the answers are sent. Nobody in
-//! the audience is identified, and nothing else from the presentation leaves the computer.
+//! the counts back to draw on the slide. Only the question and the answers are sent, and nothing
+//! else from the presentation leaves the computer. Nobody in the audience is identified. A show
+//! with a scoreboard slide asks each player for a name: whatever they type, kept by the server
+//! with their points until the show ends.
+//!
+//! One show is one poll on the server with one join code: each poll slide after the first is
+//! its next round, so the phones stay on the same page all the way through.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod live;
@@ -75,6 +80,21 @@ pub struct Tally {
     pub revealed: bool,
     pub counts: Vec<usize>,
     pub voters: usize,
+    /// Which round the counts are for, from 1 (0 from a server too old to say).
+    #[serde(default)]
+    pub round: u32,
+    /// How many players gave a name, and the top of the scoreboard.
+    #[serde(default)]
+    pub players: usize,
+    #[serde(default)]
+    pub scores: Vec<Score>,
+}
+
+/// One line of the scoreboard.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Score {
+    pub name: String,
+    pub points: u32,
 }
 
 impl Tally {
@@ -114,7 +134,10 @@ impl Error {
 
 /// The server Slides talks to. The app uses [`live::Http`]; tests use their own.
 pub trait Server: Send + Sync {
-    fn create(&self, base: &str, spec: &Spec) -> Result<Live, Error>;
+    /// Starts a show's poll with its first question; `names` asks players for a name.
+    fn create(&self, base: &str, spec: &Spec, names: bool) -> Result<Live, Error>;
+    /// The next question under the same code; the round's number, from 2.
+    fn next(&self, base: &str, poll: &Live, spec: &Spec) -> Result<u32, Error>;
     fn tally(&self, base: &str, poll: &Live) -> Result<Tally, Error>;
     /// Stops voting; `reveal` also shows a quiz's right answer on the phones.
     fn close(&self, base: &str, poll: &Live, reveal: bool) -> Result<(), Error>;

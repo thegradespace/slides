@@ -121,6 +121,7 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
         app.polls.key(&doc, show.state.slide, &server, &ctx);
     }
     show.poll_note = if show.ended { None } else { app.polls.note(&doc, show.state.slide) };
+    show.poll_panel = if show.ended { None } else { app.polls.panel(&doc, show.state.slide) };
     let (clicked, secondary, moved) = ctx.input(|i| (i.pointer.primary_clicked(), i.pointer.secondary_clicked(), i.pointer.delta().length() > 0.0));
     if moved {
         show.last_move = now;

@@ -15,6 +15,10 @@ use crate::{Services, SlideApp};
 #[derive(Default)]
 struct State {
     created: Vec<(String, Spec)>,
+    /// Whether the poll was made asking for names, and the questions put in after the first.
+    names: Option<bool>,
+    rounds: Vec<Spec>,
+    scores: Vec<deckcraft_polls::Score>,
     counts: Vec<usize>,
     closed: Option<bool>,
     ended: usize,
@@ -31,18 +35,37 @@ impl Fake {
 }
 
 impl Server for Fake {
-    fn create(&self, base: &str, spec: &Spec) -> Result<Live, Error> {
+    fn next(&self, _: &str, _: &Live, spec: &Spec) -> Result<u32, Error> {
+        let mut s = self.0.lock().unwrap();
+        if s.down {
+            return Err(Error::Network);
+        }
+        s.rounds.push(spec.clone());
+        s.counts = vec![0; spec.options.len()];
+        s.closed = None;
+        Ok(s.rounds.len() as u32 + 1)
+    }
+    fn create(&self, base: &str, spec: &Spec, names: bool) -> Result<Live, Error> {
         let mut s = self.0.lock().unwrap();
         if s.down {
             return Err(Error::Network);
         }
         s.created.push((base.to_owned(), spec.clone()));
+        s.names = Some(names);
         s.counts = vec![0; spec.options.len()];
         Ok(Live { code: "ABC234".into(), token: "host-token".into() })
     }
     fn tally(&self, _: &str, _: &Live) -> Result<Tally, Error> {
         let s = self.0.lock().unwrap();
-        Ok(Tally { open: s.closed.is_none(), revealed: s.closed == Some(true), counts: s.counts.clone(), voters: s.counts.iter().sum() })
+        Ok(Tally {
+            open: s.closed.is_none(),
+            revealed: s.closed == Some(true),
+            counts: s.counts.clone(),
+            voters: s.counts.iter().sum(),
+            round: s.rounds.len() as u32 + 1,
+            players: s.scores.len(),
+            scores: s.scores.clone(),
+        })
     }
     fn close(&self, _: &str, _: &Live, reveal: bool) -> Result<(), Error> {
         self.0.lock().unwrap().closed = Some(reveal);
@@ -213,4 +236,96 @@ fn insert_poll_makes_the_slide_and_says_what_is_missing() {
     assert_eq!(st.doc.slides.len(), slides + 1);
     let poll = deckcraft_engine::cmd::poll::poll_of(&st.doc.slides[st.selection.slide]).unwrap();
     assert_eq!((poll.question.as_str(), poll.options.join("|").as_str(), poll.correct), ("Ready for the test?", "Yes|Nearly|Not yet", None));
+}
+
+/// A quiz of two questions and a scoreboard, in the show on the first question.
+fn quiz_show() -> (Harness<'static, SlideApp>, Arc<Fake>) {
+    let mut s = Session::with_new();
+    s.execute("insert.poll", &json!({"question": "Capital of France?", "options": ["Paris", "Rome"], "correct": 0})).unwrap();
+    s.execute("insert.poll", &json!({"question": "2 + 2?", "options": ["3", "4", "5"], "correct": 1})).unwrap();
+    s.execute("insert.scoreboard", &json!({})).unwrap();
+    s.prefs.polls_server = "vote.example.org".to_owned();
+    let fake = Arc::new(Fake::default());
+    let mut app = SlideApp::new(s, Services::default());
+    app.polls = LivePolls::manual(fake.clone());
+    app.run("show.start", json!({"from": 1})).unwrap();
+    let mut h = Harness::builder().with_size(egui::vec2(1280.0, 720.0)).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    (h, fake)
+}
+
+fn next_slide(h: &mut Harness<'_, SlideApp>) {
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(3);
+}
+
+#[test]
+fn a_quiz_keeps_one_code_for_the_show_and_the_scoreboard_slide_shows_the_scores() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = quiz_show();
+    let ids: Vec<_> = h.state().session.active().unwrap().doc.slides.iter().map(|s| s.id).collect();
+    let note = |h: &Harness<'_, SlideApp>| h.state().show.as_ref().and_then(|s| s.poll_note.clone()).unwrap_or_default();
+
+    press_v(&mut h);
+    assert_eq!(fake.0.lock().unwrap().names, Some(true), "a presentation with a scoreboard asks players for a name");
+    fake.vote(0);
+    h.state_mut().polls.step_all();
+    h.run_steps(2);
+    // Presenter View has the bars the audience sees.
+    let panel = h.state().show.as_ref().and_then(|s| s.poll_panel.clone()).expect("the open poll has a panel");
+    assert_eq!(
+        panel.rows.iter().map(|r| (r.label.as_str(), r.figure.as_str(), r.right)).collect::<Vec<_>>(),
+        [("Paris", "1", false), ("Rome", "0", false)]
+    );
+
+    // The second question goes in under the same code while the first is still open.
+    next_slide(&mut h);
+    press_v(&mut h);
+    {
+        let s = fake.0.lock().unwrap();
+        assert_eq!((s.created.len(), s.rounds.len()), (1, 1), "one poll on the server, its second round");
+        assert_eq!(s.rounds[0].question, "2 + 2?");
+    }
+    let (first, second) = (h.state().polls.view(ids[1]).unwrap(), h.state().polls.view(ids[2]).unwrap());
+    assert_eq!((first.open, first.counts, second.open, second.code.as_deref()), (false, vec![1, 0], true, Some("ABC234")));
+
+    // On the scoreboard with the question still open, V closes it so its points count.
+    next_slide(&mut h);
+    assert_eq!(note(&h), "Scoreboard: a question is still open. V closes it and counts its points");
+    fake.0.lock().unwrap().scores =
+        vec![deckcraft_polls::Score { name: "Ada".into(), points: 2 }, deckcraft_polls::Score { name: "Ben".into(), points: 1 }];
+    press_v(&mut h);
+    assert_eq!(fake.0.lock().unwrap().closed, Some(true));
+    assert_eq!(fake.0.lock().unwrap().rounds.len(), 1, "V on the scoreboard asks no question");
+    h.run_steps(2);
+    assert_eq!(note(&h), "Scoreboard: 2 players");
+    assert_eq!(h.state().polls.scores(), Some((vec![("Ada".to_owned(), 2), ("Ben".to_owned(), 1)], 2)));
+    let panel = h.state().show.as_ref().and_then(|s| s.poll_panel.clone()).expect("the scoreboard has a panel");
+    assert_eq!(panel.rows.iter().map(|r| (r.label.as_str(), r.figure.as_str())).collect::<Vec<_>>(), [("Ada", "2"), ("Ben", "1")]);
+
+    // Ending the show ends the one poll, once.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!(fake.0.lock().unwrap().ended, 1);
+    assert_eq!(h.state().polls.scores(), None);
+}
+
+#[test]
+fn a_presentation_without_a_scoreboard_asks_for_no_names() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = in_show("vote.example.org");
+    press_v(&mut h);
+    assert_eq!(fake.0.lock().unwrap().names, Some(false));
+}
+
+#[test]
+fn a_new_installation_uses_gradespaces_polls_server() {
+    assert_eq!(deckcraft_engine::Prefs::default().polls_server, "vote.thegradespace.com");
+    assert!(deckcraft_polls::base_address(deckcraft_engine::DEFAULT_POLLS_SERVER).is_ok());
 }

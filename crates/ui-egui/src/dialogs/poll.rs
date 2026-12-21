@@ -67,7 +67,7 @@ pub(super) fn dlg_poll(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool 
     let note = if app.session.prefs.polls_server.trim().is_empty() {
         "To run it in a show, first set the polls server address in Options › Polls. Then press V on this slide: your audience answers on their phones."
     } else {
-        "In the show, press V on this slide to start the poll: your audience answers on their phones. Press V again to close voting."
+        "In the show, press V on this slide to start the poll: your audience answers on their phones. Press V again to close voting. The question and answers go to the polls server in Options › Polls only then."
     };
     ui.add(egui::Label::new(egui::RichText::new(note).font(theme::font(12.5)).color(t.text_dim)).wrap());
     let why = problem(&question, &options);

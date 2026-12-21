@@ -159,7 +159,7 @@ impl Tokens {
             canvas: rgb(0x0b0d19),
             text: rgb(0xeef0fa),
             text_dim: rgb(0xb4b9cf),
-            text_faint: rgb(0x9ba1ba),
+            text_faint: rgb(0xa6abc3),
             border: rgb(0x2b2f47),
             separator: rgb(0x2b2f47),
             hover: rgb(0x22263c),
@@ -615,7 +615,15 @@ mod tests {
         // button, a box, a dialog" need 3:1 against what they sit on (1.4.11).
         for t in [super::Tokens::light(), super::Tokens::dark()] {
             let mode = if t.dark { "dark" } else { "light" };
-            let surfaces = [("chrome", t.chrome), ("card", t.card), ("hover", t.hover), ("pressed", t.pressed), ("text field", t.text_field)];
+            // A selected row holds faint text too (a recent file's folder, a list's second line).
+            let surfaces = [
+                ("chrome", t.chrome),
+                ("card", t.card),
+                ("hover", t.hover),
+                ("pressed", t.pressed),
+                ("text field", t.text_field),
+                ("a selected row", t.selected),
+            ];
             for (ink_name, ink) in [("text", t.text), ("dim text", t.text_dim), ("faint text", t.text_faint)] {
                 for (name, bg) in surfaces {
                     let c = contrast(ink, bg);

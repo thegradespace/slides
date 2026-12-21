@@ -43,6 +43,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_slide,
             set
         ),
+        cmd!(
+            "insert.scoreboard",
+            "Scoreboard Slide",
+            ["Insert", "Poll"],
+            None,
+            "{at?} — a new slide that shows the quiz's scores during the show; with one in the presentation, players are asked for a name",
+            has_doc,
+            insert_scoreboard
+        ),
         cmd!(query "poll.read", "Read Poll", [], None, "{index?} → {question, options, correct} or null when the slide is not a poll", has_slide, read),
     ]
 }
@@ -85,6 +94,32 @@ pub fn poll_of(slide: &Slide) -> Option<Poll> {
         .and_then(|n| n.checked_sub(1))
         .filter(|c| *c < options.len());
     Some(Poll { question: slide.title().trim().to_owned(), options, correct })
+}
+
+/// The alt text that marks a scoreboard slide's text box.
+const SCOREBOARD: &str = "Gradespace scoreboard";
+
+/// Whether `slide` shows the quiz's scores during the show.
+pub fn is_scoreboard(slide: &Slide) -> bool {
+    slide.shapes.iter().any(|s| s.descr == SCOREBOARD)
+}
+
+fn insert_scoreboard(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "insert.scoreboard";
+    let mut new = json!({"title": "Scoreboard", "layout": "titleAndContent"});
+    if let Some(at) = p.get("at") {
+        new["at"] = at.clone();
+    }
+    s.edit(|doc, sel| {
+        let made = insert_new(doc, sel, &new)?;
+        let index = made["index"].as_u64().unwrap_or(0) as usize;
+        let slide = doc.slides.get_mut(index).map(Arc::make_mut).ok_or_else(|| bad(CMD, "the slide was not made"))?;
+        let body = body_placeholder(&mut slide.shapes).ok_or_else(|| bad(CMD, "this design has no layout with a text box for the scores"))?;
+        // What the slide says outside a show, in print and in other apps.
+        body.text = Some(TextBody::from_text("The scores appear here during the show."));
+        body.descr = SCOREBOARD.to_owned();
+        Ok(made)
+    })
 }
 
 fn strings(p: &Value, cmd: &str) -> Result<Vec<String>> {
@@ -279,5 +314,20 @@ mod tests {
         s.execute("slide.new", &json!({"title": "Q", "body": "only one"})).unwrap();
         assert!(s.execute("poll.set", &json!({})).is_err());
         assert_eq!(s.execute("poll.read", &json!({})).unwrap(), Value::Null);
+    }
+
+    #[test]
+    fn a_scoreboard_slide_is_marked_and_survives_powerpoint() {
+        let mut s = Session::with_new();
+        s.execute("insert.poll", &quiz()).unwrap();
+        let made = s.execute("insert.scoreboard", &json!({})).unwrap();
+        let index = made["index"].as_u64().unwrap() as usize;
+        let doc = &s.doc().unwrap().doc;
+        assert!(is_scoreboard(&doc.slides[index]) && !is_scoreboard(&doc.slides[index - 1]));
+        assert_eq!(doc.slides[index].title(), "Scoreboard");
+        assert!(poll_of(&doc.slides[index]).is_none(), "a scoreboard is not a poll");
+        let bytes = deckcraft_pptx::export(doc).unwrap();
+        let back = deckcraft_pptx::import(&bytes).unwrap();
+        assert!(is_scoreboard(&back.slides[index]));
     }
 }

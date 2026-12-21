@@ -256,6 +256,10 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
             if let Some(c) = show.blank {
                 ui.painter().rect_filled(cr, CornerRadius::ZERO, c);
             }
+            // The poll's bars, or the scores: the audience sees them on the slide, the presenter here.
+            if let Some(panel) = &show.poll_panel {
+                paint_poll_panel(ui.painter(), Rect::from_min_max(pos2(left.min.x, cr.max.y + 10.0), left.max), panel);
+            }
             let nr = next_rect(right, doc);
             ui.painter().text(right.min, Align2::LEFT_TOP, "Next", theme::font(13.0), Color32::from_gray(170));
             match &next_tex {
@@ -274,11 +278,11 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
             let mut head = ui.new_child(egui::UiBuilder::new().max_rect(notes_head));
             head.horizontal(|ui| {
                 ui.label(egui::RichText::new("Notes").size(13.0).color(Color32::from_gray(170)));
-                if ui.button("A-").clicked() {
+                if button(ui, "A-").clicked() {
                     show.nudge_notes(-NOTES_STEP);
                 }
                 ui.label(egui::RichText::new(format!("{}", show.notes_px as i32)).size(13.0).color(Color32::from_gray(200)));
-                if ui.button("A+").clicked() {
+                if button(ui, "A+").clicked() {
                     show.nudge_notes(NOTES_STEP);
                 }
             });
@@ -311,5 +315,37 @@ pub(super) fn presenter_notes(ui: &mut Ui, notes: &deckcraft_model::text::TextBo
         ui.label(egui::RichText::new("No notes.").size(px).color(color))
     } else {
         crate::notes::view(ui, notes, &crate::notes::Look { size: px, color: Some(color) })
+    }
+}
+
+/// A live poll's answers with their bars and counts (or a scoreboard's names and points) in
+/// the space under the presenter's slide.
+fn paint_poll_panel(painter: &egui::Painter, area: Rect, panel: &crate::live_poll::Panel) {
+    if panel.rows.is_empty() || area.height() < 24.0 || area.width() < 120.0 {
+        return;
+    }
+    let row_h = (area.height() / panel.rows.len() as f32).min(26.0);
+    let size = (row_h * 0.52).clamp(9.0, 13.5);
+    let label_w = area.width() * 0.34;
+    let figure_w = 44.0;
+    let good = Color32::from_rgb(0x3d, 0xdc, 0x97);
+    for (i, row) in panel.rows.iter().enumerate() {
+        let y = area.min.y + row_h * i as f32;
+        if y + row_h > area.max.y + 0.5 {
+            break;
+        }
+        let mid = y + row_h / 2.0;
+        let ink = if row.right { good } else { Color32::from_gray(230) };
+        let mut job = egui::text::LayoutJob::simple_singleline(row.label.clone(), theme::font(size), ink);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(label_w - 8.0);
+        let label = painter.layout_job(job);
+        painter.galley(pos2(area.min.x, mid - label.size().y / 2.0), label, ink);
+        let track = Rect::from_min_max(pos2(area.min.x + label_w, mid - 4.0), pos2(area.max.x - figure_w, mid + 4.0));
+        painter.rect_filled(track, CornerRadius::same(4), Color32::from_gray(52));
+        if row.share > 0.0 {
+            let fill = Rect::from_min_size(track.min, vec2((track.width() * row.share.clamp(0.0, 1.0)).max(8.0), track.height()));
+            painter.rect_filled(fill, CornerRadius::same(4), if row.right { good } else { Color32::from_rgb(0x4f, 0x8c, 0xff) });
+        }
+        painter.text(pos2(area.max.x, mid), Align2::RIGHT_CENTER, &row.figure, theme::font(size), ink);
     }
 }

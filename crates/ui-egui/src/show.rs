@@ -121,6 +121,8 @@ pub struct Show {
     pub(crate) poll_key: bool,
     /// What Presenter View says about this slide's poll, when it is one.
     pub(crate) poll_note: Option<String>,
+    /// The poll's bars, or the scores, for Presenter View to draw under the slide.
+    pub(crate) poll_panel: Option<crate::live_poll::Panel>,
     /// The slide whose media was last started (auto-play runs once per visit).
     media_slide: Option<usize>,
     /// The slide shown before the current one (the Last Slide Viewed action).
@@ -291,6 +293,7 @@ impl Show {
             ended: false,
             poll_key: false,
             poll_note: None,
+            poll_panel: None,
             media_slide: None,
             last_viewed: None,
             links: None,

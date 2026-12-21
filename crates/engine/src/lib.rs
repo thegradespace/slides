@@ -362,9 +362,14 @@ pub struct Prefs {
     /// The unit the rulers, the Format pane and the size dialogs show (Preferences); the deck
     /// itself always stores points.
     pub units: deckcraft_geom::Unit,
-    /// Options › Polls: the address of the Gradespace Polls server live polls use. Empty until set.
+    /// Options › Polls: the address of the Gradespace Polls server live polls use. Gradespace's
+    /// own ([`DEFAULT_POLLS_SERVER`]) unless changed; empty turns live polls off.
     pub polls_server: String,
 }
+
+/// Gradespace's polls server, which a new installation uses. Nothing is sent to it until the
+/// presenter starts a poll in a show.
+pub const DEFAULT_POLLS_SERVER: &str = "vote.thegradespace.com";
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -388,7 +393,7 @@ impl Default for Prefs {
             undo_limit: 500,
             recovery_minutes: 1.0,
             units: deckcraft_geom::Unit::Inches,
-            polls_server: String::new(),
+            polls_server: DEFAULT_POLLS_SERVER.to_owned(),
         }
     }
 }

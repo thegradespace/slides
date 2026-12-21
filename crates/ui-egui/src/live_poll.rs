@@ -2,19 +2,24 @@
 //! presenter presses V: only then do its question and answers go to the polls server set in
 //! Options. The slide then shows where to join (an address, a six-character code and a QR code)
 //! and bars that fill as answers arrive. V again closes voting, which shows a quiz's right
-//! answer on the slide and on the phones. Ending the show ends every poll, and the server forgets
-//! them and their votes.
+//! answer on the slide and on the phones.
 //!
-//! Each running poll has one worker thread that talks to the server, so a slow network never
-//! holds up the show; the slide draws whatever the worker last heard.
+//! A show is one poll on the server, with one join code: the first poll slide makes it, and
+//! each poll slide after that is its next round, so the phones stay on the same page. A quiz
+//! gives a point for each right answer. A presentation with a scoreboard slide (see
+//! `is_scoreboard`) asks players for a name and shows the scores on that slide. Ending the show
+//! ends the poll, and the server forgets it, its votes and its names.
+//!
+//! Each poll slide that has run has one worker thread that talks to the server, so a slow
+//! network never holds up the show; the slide draws whatever the worker last heard.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use deckcraft_engine::cmd::poll::poll_of;
+use deckcraft_engine::cmd::poll::{is_scoreboard, poll_of};
 use deckcraft_model::resolve::{self, Ctx};
 use deckcraft_model::{Presentation, Slide, SlideId};
-use deckcraft_polls::{Error, Live, Server, Spec, Tally, base_address, join_address, qr, shown_address};
+use deckcraft_polls::{Error, Live, Score, Server, Spec, Tally, base_address, join_address, qr, shown_address};
 use egui::{Color32, CornerRadius, Painter, Rect, pos2, vec2};
 
 use crate::theme;
@@ -40,11 +45,25 @@ struct Shared {
     /// The presenter asked to close voting; `closed` once the server has.
     close: bool,
     closed: bool,
-    /// The show is over: end the poll and stop.
+    /// The show is over: stop.
     end: bool,
+    /// Which round of the show's poll this slide is, from 1.
+    round: u32,
+    /// Another slide's question has taken over the poll: this one keeps its last count.
+    retired: bool,
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+/// The show's one poll on the server, which every poll slide's run shares.
+#[derive(Default)]
+struct Room {
+    live: Option<Live>,
+    /// Ask players for a name: the presentation has a scoreboard slide.
+    names: bool,
+    scores: Vec<Score>,
+    players: usize,
+}
+
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -52,47 +71,54 @@ struct Run {
     spec: Spec,
     base: String,
     shared: Arc<Mutex<Shared>>,
+    room: Arc<Mutex<Room>>,
     /// The join address as QR squares, once the poll has its code.
     squares: Option<Vec<Vec<bool>>>,
 }
 
 impl Drop for Run {
-    /// A run that is dropped (the app closing mid-show) still ends its poll.
+    /// A run that is dropped stops its worker.
     fn drop(&mut self) {
         lock(&self.shared).end = true;
     }
 }
 
-/// One round of a poll's work: make it, close it when asked, read the count, or end it. False
-/// when there is nothing more to do.
-fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>) -> bool {
-    let (live, close, closed, end) = {
+/// One round of a poll slide's work: put its question to the show's poll (making the poll if
+/// this is the first), close it when asked, or read the count. False when there is nothing more
+/// to do.
+fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>, room: &Mutex<Room>) -> bool {
+    let (live, close, closed, end, retired, round) = {
         let s = lock(shared);
-        (s.live.clone(), s.close, s.closed, s.end)
+        (s.live.clone(), s.close, s.closed, s.end, s.retired, s.round)
     };
+    if end || retired {
+        return false;
+    }
     let Some(live) = live else {
-        if end {
-            return false;
-        }
-        let made = server.create(base, spec);
-        let mut s = lock(shared);
+        let (running, names) = {
+            let r = lock(room);
+            (r.live.clone(), r.names)
+        };
+        let made = match running {
+            Some(live) => server.next(base, &live, spec).map(|round| (live, round)),
+            None => server.create(base, spec, names).map(|live| (live, 1)),
+        };
         return match made {
-            Ok(live) => {
+            Ok((live, round)) => {
+                lock(room).live = Some(live.clone());
+                let mut s = lock(shared);
                 s.live = Some(live);
-                s.tally = Some(Tally { open: true, revealed: false, counts: vec![0; spec.options.len()], voters: 0 });
+                s.round = round;
+                s.tally = Some(Tally { open: true, counts: vec![0; spec.options.len()], round, ..Tally::default() });
                 s.error = None;
                 true
             }
             Err(e) => {
-                s.error = Some(e);
+                lock(shared).error = Some(e);
                 false
             }
         };
     };
-    if end {
-        let _ = server.end(base, &live);
-        return false;
-    }
     if close && !closed {
         match server.close(base, &live, true) {
             Ok(()) => lock(shared).closed = true,
@@ -102,16 +128,30 @@ fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>) ->
             }
         }
     }
-    let tally = server.tally(base, &live);
-    let mut s = lock(shared);
-    match tally {
+    match server.tally(base, &live) {
+        // The count is for a later slide's question: this one is over.
+        Ok(t) if t.round != 0 && t.round != round => {
+            let mut s = lock(shared);
+            s.retired = true;
+            s.closed = true;
+            false
+        }
         Ok(t) => {
+            {
+                let mut r = lock(room);
+                r.scores = t.scores.clone();
+                r.players = t.players;
+            }
+            let mut s = lock(shared);
             s.tally = Some(t);
             s.error = None;
+            true
         }
-        Err(e) => s.error = Some(e),
+        Err(e) => {
+            lock(shared).error = Some(e);
+            true
+        }
     }
-    true
 }
 
 /// What a poll slide shows right now, for the tests and the painter.
@@ -132,6 +172,32 @@ pub struct LivePolls {
     runs: HashMap<SlideId, Run>,
     /// Why a slide's poll could not start (no server set, too many answers).
     problems: HashMap<SlideId, String>,
+    /// The show's poll, and the server address it was made at.
+    room: Arc<Mutex<Room>>,
+    base: Option<String>,
+}
+
+/// What Presenter View shows under the slide: the poll's bars, or the scores.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub rows: Vec<PanelRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelRow {
+    pub label: String,
+    pub figure: String,
+    /// How much of the bar is filled, 0 to 1.
+    pub share: f32,
+    /// The right answer, once voting has closed.
+    pub right: bool,
+}
+
+impl Drop for LivePolls {
+    /// The app closing mid-show still ends the poll.
+    fn drop(&mut self) {
+        self.end_all();
+    }
 }
 
 impl Default for LivePolls {
@@ -140,22 +206,38 @@ impl Default for LivePolls {
         let server: Option<Arc<dyn Server>> = Some(Arc::new(deckcraft_polls::live::Http));
         #[cfg(target_arch = "wasm32")]
         let server: Option<Arc<dyn Server>> = None;
-        LivePolls { server, manual: false, runs: HashMap::new(), problems: HashMap::new() }
+        LivePolls { server, manual: false, runs: HashMap::new(), problems: HashMap::new(), room: Arc::default(), base: None }
     }
 }
 
 impl LivePolls {
     /// Polls against `server`, stepped by hand: for tests.
     pub fn manual(server: Arc<dyn Server>) -> Self {
-        LivePolls { server: Some(server), manual: true, runs: HashMap::new(), problems: HashMap::new() }
+        LivePolls { server: Some(server), manual: true, runs: HashMap::new(), problems: HashMap::new(), room: Arc::default(), base: None }
     }
 
     /// One round of every running poll's work (manual mode).
     pub fn step_all(&mut self) {
         let Some(server) = self.server.clone() else { return };
         for run in self.runs.values() {
-            step(&*server, &run.base, &run.spec, &run.shared);
+            step(&*server, &run.base, &run.spec, &run.shared, &run.room);
         }
+    }
+
+    /// The scoreboard as the server last gave it: names and points, best first, and how many
+    /// players gave a name. `None` before any poll has started this show.
+    pub fn scores(&self) -> Option<(Vec<(String, u32)>, usize)> {
+        let r = lock(&self.room);
+        r.live.as_ref()?;
+        Some((r.scores.iter().map(|s| (s.name.clone(), s.points)).collect(), r.players))
+    }
+
+    /// The poll slide whose voting is open now, if any.
+    fn open_run(&self) -> Option<&Run> {
+        self.runs.values().find(|run| {
+            let s = lock(&run.shared);
+            s.live.is_some() && !s.closed && !s.retired
+        })
     }
 
     /// Whether any poll has been started this show.
@@ -183,12 +265,30 @@ impl LivePolls {
     /// the slide is not a poll, so the key does nothing there.
     pub fn key(&mut self, doc: &Presentation, index: usize, server_address: &str, ctx: &egui::Context) -> bool {
         let Some(slide) = doc.slides.get(index) else { return false };
+        if is_scoreboard(slide) {
+            // On the scoreboard, V closes a question still open, so its points are counted.
+            if let Some(run) = self.open_run() {
+                lock(&run.shared).close = true;
+                if self.manual {
+                    self.step_all();
+                }
+            }
+            return true;
+        }
         let Some(poll) = poll_of(slide) else { return false };
         let id = slide.id;
         self.problems.remove(&id);
+        // One question at a time is put to the server: V waits while another slide's is starting.
+        let starting = |run: &Run| {
+            let s = lock(&run.shared);
+            s.live.is_none() && s.error.is_none()
+        };
+        if self.runs.iter().any(|(other, run)| *other != id && starting(run)) {
+            return true;
+        }
         if let Some(run) = self.runs.get(&id) {
             let mut s = lock(&run.shared);
-            if s.live.is_some() {
+            if s.live.is_some() && !s.retired {
                 s.close = true;
                 drop(s);
                 if self.manual {
@@ -200,7 +300,7 @@ impl LivePolls {
                 // Still starting.
                 return true;
             }
-            // It never started: V tries again.
+            // It never started, or a later question took over: V asks it (again) as a new round.
             drop(s);
             self.runs.remove(&id);
         }
@@ -209,7 +309,8 @@ impl LivePolls {
             self.problems.insert(id, why);
             return true;
         }
-        let base = match base_address(server_address) {
+        // The show's poll stays at the address it was made at.
+        let base = match self.base.clone().map(Ok).unwrap_or_else(|| base_address(server_address)) {
             Ok(base) => base,
             Err(e) => {
                 self.problems.insert(id, e.message());
@@ -220,12 +321,26 @@ impl LivePolls {
             self.problems.insert(id, "Live polls run in the Gradespace Slides app, not in a browser.".to_owned());
             return true;
         };
+        // This question takes over from any other slide's.
+        for run in self.runs.values() {
+            let mut s = lock(&run.shared);
+            s.retired = true;
+            s.closed = s.live.is_some();
+        }
+        {
+            let mut r = lock(&self.room);
+            if r.live.is_none() {
+                r.names = doc.slides.iter().any(|s| is_scoreboard(s));
+            }
+        }
+        self.base = Some(base.clone());
         let shared = Arc::new(Mutex::new(Shared::default()));
-        self.runs.insert(id, Run { spec: spec.clone(), base: base.clone(), shared: shared.clone(), squares: None });
+        let room = self.room.clone();
+        self.runs.insert(id, Run { spec: spec.clone(), base: base.clone(), shared: shared.clone(), room: room.clone(), squares: None });
         if self.manual {
-            step(&*server, &base, &spec, &shared);
+            step(&*server, &base, &spec, &shared, &room);
         } else {
-            spawn(server, base, spec, shared, ctx.clone());
+            spawn(server, base, spec, shared, room, ctx.clone());
         }
         true
     }
@@ -234,6 +349,13 @@ impl LivePolls {
     /// panel the audience sees. `None` when the slide is not a poll.
     pub fn note(&self, doc: &Presentation, index: usize) -> Option<String> {
         let slide = doc.slides.get(index)?;
+        if is_scoreboard(slide) {
+            return Some(match (self.scores(), self.open_run().is_some()) {
+                (None, _) => "Scoreboard: no quiz has run in this show yet".to_owned(),
+                (Some(_), true) => "Scoreboard: a question is still open. V closes it and counts its points".to_owned(),
+                (Some((_, players)), false) => format!("Scoreboard: {}", people(players)),
+            });
+        }
         poll_of(slide)?;
         let Some(view) = self.view(slide.id) else { return Some("Poll: press V to start".to_owned()) };
         Some(match (&view.code, &view.error) {
@@ -244,24 +366,64 @@ impl LivePolls {
         })
     }
 
-    /// The show is over: every poll ends, and the server forgets it and its votes.
+    /// The show is over: its poll ends, and the server forgets it, its votes and its names.
     pub fn end_all(&mut self) {
         for run in self.runs.values() {
             lock(&run.shared).end = true;
         }
-        if self.manual {
-            self.step_all();
-        }
         self.runs.clear();
         self.problems.clear();
+        let live = std::mem::take(&mut *lock(&self.room)).live;
+        if let (Some(live), Some(base), Some(server)) = (live, self.base.take(), self.server.clone()) {
+            if self.manual {
+                let _ = server.end(&base, &live);
+            } else {
+                end_later(server, base, live);
+            }
+        }
+        self.base = None;
+    }
+
+    /// What Presenter View shows under slide `index`: the poll's bars as the audience sees
+    /// them, or the scores on a scoreboard slide. `None` for any other slide and before V.
+    pub fn panel(&self, doc: &Presentation, index: usize) -> Option<Panel> {
+        let slide = doc.slides.get(index)?;
+        if is_scoreboard(slide) {
+            let (scores, _) = self.scores()?;
+            let top = scores.first().map_or(0, |s| s.1).max(1) as f32;
+            let rows = scores.iter().map(|(name, points)| PanelRow {
+                label: name.clone(),
+                figure: points.to_string(),
+                share: *points as f32 / top,
+                right: false,
+            });
+            return Some(Panel { rows: rows.collect() });
+        }
+        let poll = poll_of(slide)?;
+        let run = self.runs.get(&slide.id)?;
+        let s = lock(&run.shared);
+        s.live.as_ref()?;
+        let tally = s.tally.clone().unwrap_or_default();
+        let shares = tally.shares();
+        let rows = run.spec.options.iter().enumerate().map(|(i, option)| PanelRow {
+            label: option.clone(),
+            figure: tally.counts.get(i).copied().unwrap_or(0).to_string(),
+            share: shares.get(i).copied().unwrap_or(0.0),
+            right: s.closed && poll.correct == Some(i),
+        });
+        Some(Panel { rows: rows.collect() })
     }
 
     /// Draws slide `index`'s poll over the slide at `srect`: a hint before it starts, then the
     /// join panel and the bars.
     pub fn paint(&mut self, painter: &Painter, srect: Rect, doc: &Presentation, index: usize) {
         let Some(slide) = doc.slides.get(index) else { return };
-        let Some(poll) = poll_of(slide) else { return };
         let k = srect.height() / 540.0;
+        if is_scoreboard(slide) {
+            self.paint_scoreboard(painter, srect, doc, slide, k);
+            return;
+        }
+        let Some(poll) = poll_of(slide) else { return };
         if let Some(why) = self.problems.get(&slide.id) {
             pill(painter, srect, k, &format!("{why} Press V to try again."), WARN);
             return;
@@ -285,7 +447,7 @@ impl LivePolls {
             run.squares = qr(&join_address(&run.base, &live.code));
         }
         let tally = tally.unwrap_or_default();
-        let panel = panel_rect(doc, slide, srect);
+        let panel = panel_rect(doc, slide, srect, "Gradespace poll");
         painter.rect_filled(panel, CornerRadius::same((14.0 * k).round().clamp(0.0, 255.0) as u8), PANEL);
         let inner = panel.shrink(20.0 * k);
         // The join column goes once voting has closed: there is nothing left to join.
@@ -350,6 +512,56 @@ impl LivePolls {
     }
 }
 
+impl LivePolls {
+    /// The scoreboard over a scoreboard slide's text box: place, name and points, best first.
+    fn paint_scoreboard(&self, painter: &Painter, srect: Rect, doc: &Presentation, slide: &Slide, k: f32) {
+        let Some((scores, players)) = self.scores() else {
+            pill(painter, srect, k, "The scores appear here once a quiz question has run in this show.", INK);
+            return;
+        };
+        let panel = panel_rect(doc, slide, srect, "Gradespace scoreboard");
+        painter.rect_filled(panel, CornerRadius::same((14.0 * k).round().clamp(0.0, 255.0) as u8), PANEL);
+        let inner = panel.shrink(20.0 * k);
+        let open = self.open_run().is_some();
+        let status = match (open, players) {
+            (true, _) => ("A question is still open. Press V to close it and count its points.".to_owned(), WARN),
+            (false, 0) => ("Nobody typed a name, so there are no scores to show.".to_owned(), DIM),
+            (false, n) => (people(n), DIM),
+        };
+        let head = line(painter, &status.0, 13.0 * k, status.1, inner.width());
+        painter.galley(inner.min, head.clone(), status.1);
+        let top = inner.min.y + head.size().y + 10.0 * k;
+        let n = scores.len().max(1) as f32;
+        let row_h = ((inner.max.y - top) / n).min(44.0 * k);
+        let size = (row_h * 0.5).clamp(9.0 * k, 20.0 * k);
+        for (i, (name, points)) in scores.iter().enumerate() {
+            let y = top + row_h * i as f32;
+            // Players level on points share a place.
+            let place = 1 + scores.iter().filter(|s| s.1 > *points).count();
+            let first = place == 1 && *points > 0;
+            let color = if first { RIGHT } else { INK };
+            let row = Rect::from_min_size(pos2(inner.min.x, y), vec2(inner.width(), row_h - 4.0 * k));
+            painter.rect_filled(row, CornerRadius::same((8.0 * k).round().clamp(0.0, 255.0) as u8), TRACK);
+            let mid = row.center().y;
+            let place = painter.layout_no_wrap(place.to_string(), theme::heading(size), color);
+            let figure = line(painter, &points_text(*points), size, color, row.width() * 0.4);
+            let name_w = (row.width() - 60.0 * k - figure.size().x - 24.0 * k).max(20.0);
+            let name = line(painter, name, size, INK, name_w);
+            painter.galley(pos2(row.min.x + 14.0 * k, mid - place.size().y / 2.0), place, color);
+            painter.galley(pos2(row.min.x + 60.0 * k, mid - name.size().y / 2.0), name, INK);
+            painter.galley(pos2(row.max.x - 14.0 * k - figure.size().x, mid - figure.size().y / 2.0), figure, color);
+        }
+    }
+}
+
+fn people(n: usize) -> String {
+    if n == 1 { "1 player".to_owned() } else { format!("{n} players") }
+}
+
+fn points_text(n: u32) -> String {
+    if n == 1 { "1 point".to_owned() } else { format!("{n} points") }
+}
+
 fn answers(n: usize) -> String {
     if n == 1 { "1 answer".to_owned() } else { format!("{n} answers") }
 }
@@ -390,14 +602,14 @@ fn pill(painter: &Painter, srect: Rect, k: f32, text: &str, color: Color32) {
 /// Where the panel goes: over the answers' text box, which it replaces while the poll runs. A
 /// box too small to read from (a design with a narrow text column) gives way to the lower part
 /// of the slide.
-fn panel_rect(doc: &Presentation, slide: &Slide, srect: Rect) -> Rect {
+fn panel_rect(doc: &Presentation, slide: &Slide, srect: Rect, mark: &str) -> Rect {
     let size = doc.slide_size;
     let fallback = Rect::from_min_max(
         pos2(srect.min.x + srect.width() * 0.06, srect.min.y + srect.height() * 0.3),
         pos2(srect.max.x - srect.width() * 0.06, srect.max.y - srect.height() * 0.07),
     );
     let boxed = Ctx::for_slide(doc, slide).and_then(|ctx| {
-        let shape = slide.shapes.iter().find(|s| s.descr.starts_with("Gradespace poll"))?;
+        let shape = slide.shapes.iter().find(|s| s.descr.starts_with(mark))?;
         let x = resolve::xfrm(&ctx, shape);
         if !(size.width > 0.0 && size.height > 0.0) {
             return None;
@@ -432,9 +644,9 @@ fn paint_qr(painter: &Painter, rect: Rect, squares: &[Vec<bool>]) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn(server: Arc<dyn Server>, base: String, spec: Spec, shared: Arc<Mutex<Shared>>, ctx: egui::Context) {
+fn spawn(server: Arc<dyn Server>, base: String, spec: Spec, shared: Arc<Mutex<Shared>>, room: Arc<Mutex<Room>>, ctx: egui::Context) {
     let work = move || {
-        while step(&*server, &base, &spec, &shared) {
+        while step(&*server, &base, &spec, &shared, &room) {
             ctx.request_repaint();
             // Wait for the next count, or for the presenter to close voting or end the show.
             // Once voting has closed the count cannot change, so only the end is waited for.
@@ -442,7 +654,7 @@ fn spawn(server: Arc<dyn Server>, base: String, spec: Spec, shared: Arc<Mutex<Sh
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 let s = lock(&shared);
-                if s.end || (s.close && !s.closed) || (!s.closed && started.elapsed() >= EVERY) {
+                if s.end || s.retired || (s.close && !s.closed) || (!s.closed && started.elapsed() >= EVERY) {
                     break;
                 }
             }
@@ -456,4 +668,16 @@ fn spawn(server: Arc<dyn Server>, base: String, spec: Spec, shared: Arc<Mutex<Sh
 }
 
 #[cfg(target_arch = "wasm32")]
-fn spawn(_: Arc<dyn Server>, _: String, _: Spec, _: Arc<Mutex<Shared>>, _: egui::Context) {}
+fn spawn(_: Arc<dyn Server>, _: String, _: Spec, _: Arc<Mutex<Shared>>, _: Arc<Mutex<Room>>, _: egui::Context) {}
+
+/// Tells the server the show is over, off the window's thread. If the message never arrives
+/// the server forgets the poll by itself within twelve hours.
+#[cfg(not(target_arch = "wasm32"))]
+fn end_later(server: Arc<dyn Server>, base: String, live: Live) {
+    let _ = std::thread::Builder::new().name("live-poll-end".into()).spawn(move || {
+        let _ = server.end(&base, &live);
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn end_later(_: Arc<dyn Server>, _: String, _: Live) {}
