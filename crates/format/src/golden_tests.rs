@@ -79,7 +79,23 @@ fn loaded_json(bytes: &[u8], with_model: bool) -> String {
     if with_model {
         value["presentation"] = serde_json::to_value(&p).unwrap_or_default();
     }
-    serde_json::to_string(&value).unwrap_or_default() + "\n"
+    serde_json::to_string(&sorted(value)).unwrap_or_default() + "\n"
+}
+
+/// `value` with every object's keys in order. serde_json keeps them sorted on its own, unless
+/// another crate in the build turns on its `preserve_order` feature (the Assistant's client does,
+/// in a whole-workspace build); the golden files are the sorted form either way.
+fn sorted(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().map(|(k, v)| (k, sorted(v))).collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
 }
 
 fn check(name: &str, actual: &[u8]) {
