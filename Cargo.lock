@@ -2002,7 +2002,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "deckcraft"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "arboard",
  "chrono",
@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-anim"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "deckcraft-geom",
  "deckcraft-model",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-assistant"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "anthropic",
  "base64 0.22.1",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-cli"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "deckcraft-engine",
  "deckcraft-mcp",
@@ -2063,14 +2063,14 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-color"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-drawingml",
 ]
 
 [[package]]
 name = "deckcraft-engine"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "chrono",
  "craft-mime",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-fonts"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "epaint_default_fonts",
  "harfrust 0.13.3",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-format"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-deckcraft-format",
  "craft-rtf",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-geom"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-drawingml",
  "kurbo",
@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-mcp"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-mcp-server",
  "deckcraft-engine",
@@ -2141,7 +2141,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-media"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-audio",
  "craft-media",
@@ -2154,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-model"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-drawingml",
  "deckcraft-color",
@@ -2167,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-pdf"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-pdf",
  "deckcraft-fonts",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-polls"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "qrcode",
  "serde",
@@ -2195,7 +2195,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-ppt"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "deckcraft-color",
  "deckcraft-engine",
@@ -2210,7 +2210,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-pptx"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-cfb",
  "craft-drawingml",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-render"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-metafile",
  "deckcraft-anim",
@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-text"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "chrono",
  "deckcraft-color",
@@ -2263,7 +2263,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-ui-egui"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-behavior",
  "craft-host",
@@ -2297,7 +2297,7 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-web"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "craft-web-api",
  "craft-web-host",
@@ -2510,7 +2510,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "bytemuck",
  "emath",
@@ -2519,7 +2519,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2554,7 +2554,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "accesskit",
  "ahash",
@@ -2573,7 +2573,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2592,7 +2592,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -2618,7 +2618,7 @@ dependencies = [
 [[package]]
 name = "egui_extras"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "ahash",
  "egui",
@@ -2631,7 +2631,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2644,7 +2644,7 @@ dependencies = [
 [[package]]
 name = "egui_kittest"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "dify",
  "eframe",
@@ -2670,7 +2670,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "bytemuck",
 ]
@@ -2751,7 +2751,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2777,7 +2777,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 
 [[package]]
 name = "equator"
@@ -3329,7 +3329,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.54.0",
 ]
 
 [[package]]
@@ -5377,7 +5377,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.45.0",
 ]
 
 [[package]]
@@ -8862,7 +8862,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.20.100"
+version = "0.20.101"
 dependencies = [
  "serde_json",
 ]
@@ -9210,14 +9210,14 @@ dependencies = [
 [[patch.unused]]
 name = "egui_demo_lib"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 
 [[patch.unused]]
 name = "egui_inspection"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
 
 [[patch.unused]]
 name = "egui_system_font_provider"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=d77b823930a51dfa834c93ed284f8d2789fba627#d77b823930a51dfa834c93ed284f8d2789fba627"
+source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
