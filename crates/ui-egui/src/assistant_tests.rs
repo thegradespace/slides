@@ -16,6 +16,9 @@ struct Fake;
 
 impl Transport for Fake {
     fn send(&self, _: Provider, _: &Secret, p: &Prompt) -> Result<String, Error> {
+        if p.user.contains("Something vague") && !p.user.contains("A: Parents") {
+            return Ok(r#"<questions>[{"question": "Who is it for?", "options": ["Parents", "Pupils"]}]</questions>"#.into());
+        }
         if p.user.contains("Plan a presentation") {
             Ok("<outline>\nThe northern lights\nThe Sun sends particles\nEarth steers them\n</outline>".into())
         } else if p.user.contains("<presentation>") {
@@ -199,7 +202,11 @@ fn an_edit_adds_a_chart_to_the_slide() {
 }
 
 fn harness(app: SlideApp) -> Harness<'static, SlideApp> {
-    let mut h = Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
+    harness_of(app, 900.0)
+}
+
+fn harness_of(app: SlideApp, height: f32) -> Harness<'static, SlideApp> {
+    let mut h = Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1400.0, height)).build_ui_state(
         |ui, app: &mut SlideApp| {
             app.logic(ui.ctx());
             app.ui(ui);
@@ -250,4 +257,81 @@ fn a_key_saved_in_options_is_kept_and_shown_by_its_ending() {
     assert_eq!(app.assistant.endings.as_ref().unwrap()[0].as_deref(), Some("abcd"));
     assistant::remove_key(&mut app, Provider::Claude);
     assert!(!assistant::connected(&mut app, Provider::Claude));
+}
+
+/// "Build it" plans, writes and designs in one go, in place of the empty first slide.
+#[test]
+fn build_it_goes_straight_to_the_slides() {
+    let mut app = app(true, false);
+    app.run("file.new", json!({})).unwrap();
+    app.assistant.count = 3;
+    app.assistant.request = "A talk on the northern lights".into();
+    let mut h = harness(app);
+    h.run_steps(3);
+    h.get_by_label("Build it").click();
+    h.run_steps(3);
+    assert_eq!(h.state().assistant.sent, 0, "nothing goes before Send");
+    h.get_by_label("Send").click();
+    h.run_steps(2);
+    settle(h.state_mut());
+    h.run_steps(2);
+    let app = h.state_mut();
+    assert_eq!(app.assistant.error, None);
+    assert_eq!(slides(app), 3, "the empty slide made way");
+    assert_eq!(app.assistant.message.as_deref(), Some("Made 3 slides. One Undo removes them all."));
+    app.run("edit.undo", json!({})).unwrap();
+    assert_eq!(slides(app), 1);
+}
+
+/// A request it can't start on brings questions; the answers go back with it and it goes on.
+#[test]
+fn it_asks_then_goes_on_with_the_answers() {
+    let mut app = app(true, false);
+    app.assistant.count = 3;
+    app.assistant.request = "Something vague".into();
+    let before = slides(&app);
+    assistant::plan(&mut app, Job::Build);
+    assistant::confirm(&mut app, None);
+    settle(&mut app);
+    assert_eq!(app.assistant.error, None, "a question is not an error");
+    let mut h = harness(app);
+    h.run_steps(3);
+    assert_eq!(slides(h.state()), before);
+    h.get_by_label("Parents").click();
+    h.run_steps(2);
+    h.get_by_label("Go on").click();
+    h.run_steps(2);
+    settle(h.state_mut());
+    assert_eq!(h.state().assistant.error, None);
+    assert!(h.state().assistant.asked.is_none());
+    assert_eq!(slides(h.state()), before + 3);
+    assert_eq!(h.state().assistant.sent, 2);
+    // A new request starts without the old answers.
+    assistant::plan(h.state_mut(), Job::Build);
+    assert!(h.state().assistant.answers.is_empty());
+}
+
+/// A long outline runs past the bottom of the pane; the wheel over it reaches the buttons under it.
+#[test]
+fn a_long_outline_scrolls_to_its_buttons() {
+    let mut app = app(true, false);
+    app.assistant.outline = (0..20).map(|n| format!("Slide title number {n}")).collect();
+    let mut h = harness_of(app, 600.0);
+    h.run_steps(4);
+    let start = h.get_by_label("Plan again").rect();
+    assert!(start.top() > 600.0, "the outline is longer than the pane: {start:?}");
+    h.event(egui::Event::PointerMoved(egui::pos2(1300.0, 400.0)));
+    h.run_steps(2);
+    for _ in 0..40 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        });
+        h.run_steps(2);
+    }
+    let end = h.get_by_label("Plan again").rect();
+    assert!(end.bottom() <= 600.0, "the buttons came into view: {start:?} to {end:?}");
 }

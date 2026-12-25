@@ -55,6 +55,8 @@ impl Provider {
 /// Why a request gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// Not a failure: the service needs answers from the person before it can go on.
+    Asks(Vec<reply::Question>),
     /// No key is saved for the chosen service.
     NoKey,
     /// The service refused the key.
@@ -77,6 +79,7 @@ impl Error {
     /// they are not written for the person reading the panel.
     pub fn message(&self) -> &'static str {
         match self {
+            Self::Asks(_) => "A few questions first.",
             Self::NoKey => "No key is saved for this service.",
             Self::Unauthorised => "The service did not accept the key. Check it in Options.",
             Self::RateLimited => "The service is busy or the account has reached its limit. Try again in a minute.",
@@ -165,6 +168,8 @@ pub struct Brief {
     pub theme_colors: Vec<String>,
     /// The slide size in points, for placing charts, tables, shapes and pictures.
     pub size: (f64, f64),
+    /// Questions already asked, with the person's answers.
+    pub answers: Vec<(String, String)>,
 }
 
 /// How an Edit or a whole-presentation change may look.
@@ -173,6 +178,8 @@ pub struct Look {
     pub pictures: bool,
     pub theme_colors: Vec<String>,
     pub size: (f64, f64),
+    /// Questions already asked, with the person's answers.
+    pub answers: Vec<(String, String)>,
 }
 
 impl Look {
@@ -187,6 +194,7 @@ pub const MAX_REVISE: usize = 30;
 /// Build, step one: an outline, one slide title a line, for the person to check.
 pub fn outline(transport: &dyn Transport, claude: Option<&Secret>, brief: &Brief) -> Result<Vec<String>, Error> {
     let text = transport.send(Provider::Claude, need(claude)?, &prompt::outline(brief))?;
+    reply::asks(&text)?;
     reply::outline(&text, brief.slides)
 }
 
@@ -199,6 +207,7 @@ pub fn slides(transport: &dyn Transport, claude: Option<&Secret>, brief: &Brief,
 /// Edit: one slide (its title, body, notes and what else is on it) changed as the person asks.
 pub fn edit(transport: &dyn Transport, claude: Option<&Secret>, current: &SlideSpec, instruction: &str, look: &Look) -> Result<SlideSpec, Error> {
     let text = transport.send(Provider::Claude, need(claude)?, &prompt::edit(current, instruction, look))?;
+    reply::asks(&text)?;
     let mut v = reply::slides(&text, 1, look.rules())?;
     let mut spec = v.remove(0);
     keep_known(&mut spec, current);
@@ -216,6 +225,7 @@ pub fn revise(
 ) -> Result<Vec<(usize, SlideSpec)>, Error> {
     let deck = &deck[..deck.len().min(MAX_REVISE)];
     let text = transport.send(Provider::Claude, need(claude)?, &prompt::revise(deck, instruction, look))?;
+    reply::asks(&text)?;
     let numbers: Vec<usize> = deck.iter().map(|(i, _)| i + 1).collect();
     let mut changed = reply::revised(&text, &numbers, look.rules())?;
     for (i, spec) in &mut changed {
@@ -269,7 +279,7 @@ pub fn draw_pictures(
             if let Item::Picture { rect, description } = item {
                 let (w, h) = picture_size(rect[2], rect[3]);
                 let png = transport.picture(key, description, w, h)?;
-                *item = Item::Drawn { rect: *rect, png };
+                *item = Item::Drawn { rect: *rect, png, description: description.clone() };
                 done += 1;
                 progress(done, of);
             }

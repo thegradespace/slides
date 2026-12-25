@@ -38,6 +38,7 @@ fn main() {
         pictures: openai.is_some(),
         theme_colors: vec!["#0B1F3A".into(), "#4F8CFF".into()],
         size: (960.0, 540.0),
+        answers: vec![],
     };
     let started = std::time::Instant::now();
     let titles = outline(&Live, claude.as_ref(), &brief).unwrap_or_else(|e| panic!("outline: {e}"));
@@ -59,11 +60,11 @@ fn main() {
         claude.as_ref(),
         &specs[1],
         "Make the title a question and give it a dark blue background",
-        &deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size },
+        &deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size, answers: Vec::new() },
     )
     .unwrap_or_else(|e| panic!("edit: {e}"));
     println!("edit ({:.1}s): {} | {:?}", started.elapsed().as_secs_f32(), changed.title, changed.background);
-    let look = deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size };
+    let look = deckcraft_assistant::Look { pictures: false, theme_colors: brief.theme_colors.clone(), size: brief.size, answers: Vec::new() };
     let charted = edit(&Live, claude.as_ref(), &specs[1], "Add a column chart of clear nights seen: October 4, November 7, December 9", &look)
         .unwrap_or_else(|e| panic!("edit with a chart: {e}"));
     println!(

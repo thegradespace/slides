@@ -1,9 +1,11 @@
 //! The Assistant pane (design B, "Outline, then build").
 //!
-//! **Build**: the person says what the presentation is for, picks how many slides and whether
-//! some get picture backgrounds, and gets an outline to check and edit. "Make slides" writes them
-//! (Claude), draws the pictures (OpenAI), and adds them after the current slide in one undo step
-//! (`assistant.apply`). **Edit**: this slide or the whole presentation, changed as the person asks
+//! **Build**: the person says what the presentation is for and picks how many slides and whether
+//! some get picture backgrounds. "Build it" plans, writes and designs them in one go; "Plan the
+//! outline" stops at an outline to check and edit first. The slides are written by Claude, their
+//! pictures drawn by OpenAI, and they go after the current slide (or in place of the empty slide a
+//! new presentation starts with) in one undo step (`assistant.apply`). When something it needs is
+//! missing it asks up to three questions, with answers to pick, and goes on from there. **Edit**: this slide or the whole presentation, changed as the person asks
 //! (words, backgrounds, and added charts, tables, shapes, text boxes and pictures), shown Before
 //! and After; Accept writes it back, again one undo step.
 //!
@@ -14,6 +16,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
+use deckcraft_assistant::reply::Question;
 use deckcraft_assistant::{self as ai, Background, Brief, Error, Existing, Item, KeyStore, Look, Provider, Secret, SlideSpec, Transport};
 use deckcraft_model::{PhType, ShapeKind};
 use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Stroke, Ui, vec2};
@@ -33,6 +36,8 @@ pub enum Tab {
 /// What a request asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
+    /// The outline and then the slides, without stopping.
+    Build,
     Outline,
     Slides,
     /// Slide `index` (0-based), as it was when the request was made.
@@ -81,6 +86,17 @@ pub struct Proposal {
     pub document: u64,
 }
 
+/// Questions Claude asked before going on.
+#[derive(Clone, Debug)]
+pub struct Asked {
+    pub questions: Vec<Question>,
+    /// The answer to each, as picked or typed.
+    pub answers: Vec<String>,
+    /// The request to go on with.
+    pub job: Job,
+    pub document: u64,
+}
+
 /// The pane's state.
 pub struct AssistantPane {
     pub tab: Tab,
@@ -100,6 +116,9 @@ pub struct AssistantPane {
     pub planned: Option<Job>,
     pub running: Option<Running>,
     pub proposal: Option<Proposal>,
+    pub asked: Option<Asked>,
+    /// Questions already answered for the request in hand.
+    pub answers: Vec<(String, String)>,
     /// A plain line under the controls ("Added 6 slides…").
     pub message: Option<String>,
     pub error: Option<Error>,
@@ -127,6 +146,8 @@ impl Default for AssistantPane {
             planned: None,
             running: None,
             proposal: None,
+            asked: None,
+            answers: Vec::new(),
             message: None,
             error: None,
             typed: Default::default(),
@@ -317,6 +338,11 @@ pub fn deck_slides(app: &SlideApp) -> Vec<(usize, SlideSpec)> {
 /// Puts `job` on the "Ready to send" card.
 pub fn plan(app: &mut SlideApp, job: Job) {
     let st = &mut app.assistant;
+    st.asked = None;
+    // The slides of an outline are the same request, so what was answered for it still holds.
+    if job != Job::Slides {
+        st.answers.clear();
+    }
     st.error = None;
     st.message = None;
     st.planned = Some(job);
@@ -329,6 +355,18 @@ pub fn confirm(app: &mut SlideApp, ctx: Option<&egui::Context>) {
     }
 }
 
+/// Go on, under the questions: sends the answers with the request. The person has just answered so
+/// that it can go on, and it goes to the same place, so it is not asked about again.
+pub fn answer(app: &mut SlideApp, ctx: Option<&egui::Context>) {
+    let Some(asked) = app.assistant.asked.take() else { return };
+    if app.session.active().map(|d| d.uid) != Some(asked.document) {
+        app.assistant.message = Some("Those questions were about another presentation.".into());
+        return;
+    }
+    app.assistant.answers.extend(asked.questions.into_iter().map(|q| q.text).zip(asked.answers));
+    send(app, asked.job, ctx);
+}
+
 fn send(app: &mut SlideApp, job: Job, ctx: Option<&egui::Context>) {
     let Some(document) = app.session.active().map(|d| d.uid) else { return };
     let st = &app.assistant;
@@ -337,8 +375,15 @@ fn send(app: &mut SlideApp, job: Job, ctx: Option<&egui::Context>) {
     // Without an OpenAI key pictures are off, whatever the chip was left at.
     let pictures = openai.is_some();
     let size_pt = slide_size(app);
-    let brief = Brief { request: st.request.trim().to_owned(), slides: st.count, pictures, theme_colors: theme_colors(app), size: size_pt };
-    let look = Look { pictures, theme_colors: brief.theme_colors.clone(), size: size_pt };
+    let brief = Brief {
+        request: st.request.trim().to_owned(),
+        slides: st.count,
+        pictures,
+        theme_colors: theme_colors(app),
+        size: size_pt,
+        answers: st.answers.clone(),
+    };
+    let look = Look { pictures, theme_colors: brief.theme_colors.clone(), size: size_pt, answers: st.answers.clone() };
     let outline: Vec<String> = st.outline.iter().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect();
     let instruction = st.instruction.trim().to_owned();
     let size = ai::picture_size(slide_size(app).0, slide_size(app).1);
@@ -355,12 +400,15 @@ fn send(app: &mut SlideApp, job: Job, ctx: Option<&egui::Context>) {
                 ctx.request_repaint();
             }
         };
-        let result = match work_job {
+        let result = match work_job.clone() {
             Job::Outline => ai::outline(&*transport, claude.as_ref(), &brief).map(Done::Outline),
-            Job::Slides => ai::slides(&*transport, claude.as_ref(), &brief, &outline).and_then(|mut specs| {
-                ai::draw_pictures(&*transport, openai.as_ref(), &mut specs, size, note)?;
-                Ok(Done::Slides(specs))
-            }),
+            Job::Build | Job::Slides => {
+                let lines = if work_job == Job::Build { ai::outline(&*transport, claude.as_ref(), &brief) } else { Ok(outline) };
+                lines.and_then(|lines| ai::slides(&*transport, claude.as_ref(), &brief, &lines)).and_then(|mut specs| {
+                    ai::draw_pictures(&*transport, openai.as_ref(), &mut specs, size, note)?;
+                    Ok(Done::Slides(specs))
+                })
+            }
             Job::Edit { before, .. } => ai::edit(&*transport, claude.as_ref(), &before, &instruction, &look).and_then(|spec| {
                 let mut one = [spec];
                 ai::draw_pictures(&*transport, openai.as_ref(), &mut one, size, note)?;
@@ -408,14 +456,22 @@ pub fn poll(app: &mut SlideApp) {
         return;
     }
     match result {
+        Err(Error::Asks(questions)) => {
+            let answers = vec![String::new(); questions.len()];
+            app.assistant.asked = Some(Asked { questions, answers, job: running.job, document: running.document });
+        }
         Err(e) => app.assistant.error = Some(e),
         Ok(Done::Outline(lines)) => app.assistant.outline = lines,
         Ok(Done::Slides(specs)) => {
             let n = specs.len();
             let slides: Vec<_> = specs.iter().map(|s| s.to_apply(deckcraft_engine::cmd::base64_encode)).collect();
             match app.run("assistant.apply", json!({"slides": slides})) {
-                Ok(_) => {
-                    app.assistant.message = Some(format!("Added {n} slides after the one you were on. One Undo removes them all."));
+                Ok(made) => {
+                    app.assistant.message = Some(if made.get("replacedBlank").is_some() {
+                        format!("Made {n} slides. One Undo removes them all.")
+                    } else {
+                        format!("Added {n} slides after the one you were on. One Undo removes them all.")
+                    });
                     app.assistant.outline.clear();
                 }
                 Err(e) => app.assistant.message = Some(format!("The slides could not be added: {e}")),
@@ -481,6 +537,9 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         dim(ui, &t, "The Assistant is in the desktop app.");
         return;
     }
+    // The theme draws fields without an outline, too faint here to be seen as a place to type.
+    let edge = Stroke::new(1.0, t.control_edge());
+    ui.visuals_mut().widgets.inactive.bg_stroke = edge;
     let claude = connected(app, Provider::Claude);
     let openai = connected(app, Provider::OpenAi);
     let status =
@@ -508,6 +567,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
     ui.add_space(8.0);
     ready_card(app, ui, &t);
+    questions_card(app, ui, &t);
     progress(app, ui, &t);
     if let Some(e) = app.assistant.error.clone() {
         notice(ui, &t, false, e.message());
@@ -542,14 +602,14 @@ fn tabs(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
 }
 
 fn busy(app: &SlideApp) -> bool {
-    app.assistant.running.is_some() || app.assistant.planned.is_some()
+    app.assistant.running.is_some() || app.assistant.planned.is_some() || app.assistant.asked.is_some()
 }
 
 fn build(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     let busy = busy(app);
     let st = &mut app.assistant;
     let field = egui::TextEdit::multiline(&mut st.request)
-        .hint_text("What is the presentation for, and who will see it? For example: a 10-minute talk for Year 9 on the northern lights")
+        .hint_text("Say what you want: what it is for, who will see it and how it should look. For example: a 10-minute talk for Year 9 on the northern lights, dark blue with green accents")
         .desired_rows(3)
         .desired_width(f32::INFINITY);
     let r = ui.add_enabled(!busy, field);
@@ -580,7 +640,14 @@ fn build(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     ui.add_space(8.0);
     if st.outline.is_empty() {
         let ready = !busy && !st.request.trim().is_empty();
-        if primary(ui, t, "Plan the outline", ready).clicked() {
+        let (mut go, mut first) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            go = primary(ui, t, "Build it", ready).on_hover_text("Plans, writes and designs the slides in one go").clicked();
+            first = secondary(ui, t, "Plan the outline", ready).on_hover_text("Shows you the slide titles to check first").clicked();
+        });
+        if go {
+            plan(app, Job::Build);
+        } else if first {
             plan(app, Job::Outline);
         }
         return;
@@ -663,9 +730,9 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     ui.add_space(6.0);
     let st = &mut app.assistant;
     let hint = if whole {
-        "What should change across the slides? For example: shorter bullets everywhere, one style of title, add speaker notes"
+        "Say what should change across the slides. For example: a warm, modern design, shorter bullets everywhere, add speaker notes"
     } else {
-        "What should change? For example: add a chart of these numbers, a table comparing the two, a dark blue background"
+        "Say what should change. For example: add a chart of these numbers, redesign it with a dark blue background and a gold band"
     };
     let field = egui::TextEdit::multiline(&mut st.instruction).hint_text(hint).desired_rows(2).desired_width(f32::INFINITY);
     let r = ui.add_enabled(!busy, field);
@@ -673,9 +740,9 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         let quick: &[&str] = if whole {
-            &["Shorter bullets everywhere", "Simpler words", "Add speaker notes", "One consistent style"]
+            &["Redesign the slides", "Shorter bullets everywhere", "Simpler words", "Add speaker notes"]
         } else {
-            &["Shorter bullets", "Add a chart", "Add a table", "Add a diagram", "A new background"]
+            &["Redesign this slide", "Shorter bullets", "Add a chart", "Add a table", "Add a diagram"]
         };
         for &quick in quick {
             if chip(ui, t, quick, !busy, false).clicked() {
@@ -771,6 +838,12 @@ fn side(ui: &mut Ui, t: &Tokens, heading: &str, s: &SlideSpec, after: bool) {
         for item in &s.items {
             ui.add(egui::Label::new(RichText::new(format!("Adds {}", item.label())).font(theme::font(11.5)).color(t.text)).wrap());
         }
+        if s.title_color.is_some() || s.text_color.is_some() {
+            ui.label(RichText::new("New text colours").font(theme::font(11.5)).color(t.text));
+        }
+        if s.title_rect.is_some() || s.body_rect.is_some() {
+            ui.label(RichText::new("Moves the title or text to fit").font(theme::font(11.5)).color(t.text));
+        }
         if !s.remove.is_empty() {
             let n = s.remove.len();
             let text = if n == 1 { "Removes 1 item from the slide".to_owned() } else { format!("Removes {n} items from the slide") };
@@ -793,6 +866,14 @@ fn swatch(bg: &Option<Background>) -> Option<Color32> {
 fn ready_text(app: &SlideApp, job: &Job) -> String {
     let st = &app.assistant;
     match job {
+        Job::Build => {
+            let pictures = if st.pictures {
+                format!(" OpenAI then draws a picture for up to {} of them, billed to your OpenAI account.", st.count.div_ceil(3))
+            } else {
+                String::new()
+            };
+            format!("Your request goes to Claude, which plans, writes and designs {} slides with speaker notes.{pictures}", st.count)
+        }
         Job::Outline => format!("Your request goes to Claude, which plans {} slide titles.", st.count),
         Job::Slides => {
             let n = st.outline.iter().filter(|l| !l.trim().is_empty()).count();
@@ -840,13 +921,49 @@ fn ready_card(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
     }
 }
 
+/// What Claude asked, with answers to pick or a line to type one.
+fn questions_card(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
+    let Some(asked) = app.assistant.asked.as_mut() else { return };
+    let (mut go, mut cancel) = (false, false);
+    card(ui, t, |ui| {
+        ui.label(RichText::new("A few questions first").font(theme::bold(13.5)).color(t.text));
+        for (question, answer) in asked.questions.iter().zip(asked.answers.iter_mut()) {
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(RichText::new(&question.text).font(theme::font(13.0)).color(t.text)).wrap());
+            ui.horizontal_wrapped(|ui| {
+                for option in &question.options {
+                    if chip(ui, t, option, true, answer == option).clicked() {
+                        answer.clone_from(option);
+                    }
+                }
+            });
+            let field = ui.add(egui::TextEdit::singleline(answer).desired_width(f32::INFINITY).hint_text("Or type your own answer"));
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &question.text));
+        }
+        ui.add_space(4.0);
+        dim(ui, t, "Leave one empty to let it decide.");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            go = primary(ui, t, "Go on", true).on_hover_text("Sends your answers to Claude with the request").clicked();
+            cancel = secondary(ui, t, "Cancel", true).clicked();
+        });
+    });
+    if go {
+        answer(app, Some(ui.ctx()));
+    } else if cancel {
+        app.assistant.asked = None;
+        app.assistant.answers.clear();
+    }
+}
+
 fn progress(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
     let Some(running) = app.assistant.running.as_ref() else { return };
     let (done, of) = *running.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let text = match &running.job {
         Job::Outline => "Planning the outline…".to_owned(),
-        Job::Slides if of > 0 => format!("Drawing picture {} of {of}…", (done + 1).min(of)),
-        Job::Slides => format!("Writing {} slides…", app.assistant.outline.iter().filter(|l| !l.trim().is_empty()).count()),
+        Job::Build if of == 0 => format!("Planning, writing and designing {} slides…", app.assistant.count),
+        Job::Build | Job::Slides if of > 0 => format!("Drawing picture {} of {of}…", (done + 1).min(of)),
+        Job::Build | Job::Slides => format!("Writing {} slides…", app.assistant.outline.iter().filter(|l| !l.trim().is_empty()).count()),
         Job::Edit { index, .. } if of > 0 => format!("Drawing picture {} of {of} for slide {}…", (done + 1).min(of), index + 1),
         Job::Edit { index, .. } => format!("Changing slide {}…", index + 1),
         Job::Revise { .. } if of > 0 => format!("Drawing picture {} of {of}…", (done + 1).min(of)),
@@ -861,7 +978,9 @@ fn progress(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
                 halt = secondary(ui, t, "Stop", true).clicked();
             });
         });
-        dim(ui, t, "New slides go after the one you are on; one Undo removes them.");
+        if matches!(running.job, Job::Build | Job::Slides) {
+            dim(ui, t, "New slides go after the one you are on; one Undo removes them.");
+        }
     });
     if halt {
         stop(app);
@@ -917,7 +1036,7 @@ fn secondary(ui: &mut Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Respon
 fn chip(ui: &mut Ui, t: &Tokens, text: &str, enabled: bool, on: bool) -> egui::Response {
     let b = egui::Button::new(RichText::new(text).font(theme::font(12.5)).color(if on { t.accent } else { t.text }))
         .fill(if on { t.selected } else { t.card })
-        .stroke(Stroke::new(1.0, if on { t.accent } else { t.border }))
+        .stroke(Stroke::new(1.0, if on { t.accent } else { t.control_edge() }))
         .corner_radius(CornerRadius::same(13))
         .min_size(vec2(0.0, 26.0));
     ui.add_enabled(enabled, b)
@@ -983,6 +1102,19 @@ pub fn show_samples(app: &mut SlideApp, view: &str) {
         "ready" => {
             st.outline = sample_outline();
             st.planned = Some(Job::Slides);
+        }
+        "start" => {}
+        "asked" => {
+            let question = |text: &str, options: &[&str]| Question { text: text.into(), options: options.iter().map(|o| (*o).to_owned()).collect() };
+            st.asked = Some(Asked {
+                questions: vec![
+                    question("Who will be in the room?", &["Pupils", "Parents and governors", "Staff"]),
+                    question("What should they do afterwards?", &["Look for the lights", "Join the trip"]),
+                ],
+                answers: vec!["Pupils".into(), String::new()],
+                job: Job::Build,
+                document: 0,
+            });
         }
         _ => st.outline = sample_outline(),
     }

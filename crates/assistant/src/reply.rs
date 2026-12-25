@@ -25,18 +25,70 @@ pub enum Background {
 /// A box on the slide, in points from the top left: x, y, width, height.
 pub type Rect = [f64; 4];
 
+/// How an added shape or text box looks. Text that would be hard to read against what is behind
+/// it is put right by the app (`assistant.apply`), whatever colour is asked for here.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ItemLook {
+    /// A second colour: the fill runs from `fill` to this one.
+    pub fill_to: Option<String>,
+    pub angle: u32,
+    /// Behind the slide's own title and body: a panel or band the words sit on.
+    pub behind: bool,
+    pub color: Option<String>,
+    /// Text size in points.
+    pub size: Option<f64>,
+    pub bold: bool,
+    /// `left`, `center` or `right`.
+    pub align: Option<String>,
+}
+
+impl ItemLook {
+    fn read(v: &Value) -> Self {
+        Self {
+            fill_to: colour(v.get("fillTo")),
+            angle: v.get("angle").and_then(Value::as_u64).unwrap_or(90).min(359) as u32,
+            behind: v.get("behind").and_then(Value::as_bool).unwrap_or(false),
+            color: colour(v.get("color")),
+            size: v.get("size").and_then(Value::as_f64).filter(|n| n.is_finite()).map(|n| n.clamp(12.0, 200.0)),
+            bold: v.get("bold").and_then(Value::as_bool).unwrap_or(false),
+            align: v.get("align").and_then(Value::as_str).filter(|a| ["left", "center", "right"].contains(a)).map(str::to_owned),
+        }
+    }
+
+    fn write(&self, v: &mut Value) {
+        if let Some(to) = &self.fill_to {
+            v["fillTo"] = json!(to);
+            v["angle"] = json!(self.angle);
+        }
+        for (key, on) in [("behind", self.behind), ("bold", self.bold)] {
+            if on {
+                v[key] = json!(true);
+            }
+        }
+        if let Some(c) = &self.color {
+            v["color"] = json!(c);
+        }
+        if let Some(n) = self.size {
+            v["size"] = json!(n);
+        }
+        if let Some(a) = &self.align {
+            v["align"] = json!(a);
+        }
+    }
+}
+
 /// Something the Assistant adds to a slide.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     /// A shape from the gallery (`rect`, `roundRect`, `ellipse`, `rightArrow`…), with optional
     /// text and fill.
-    Shape { preset: String, rect: Rect, text: String, fill: Option<String> },
+    Shape { preset: String, rect: Rect, text: String, fill: Option<String>, look: ItemLook },
     /// A text box.
-    Text { rect: Rect, text: String },
+    Text { rect: Rect, text: String, look: ItemLook },
     /// A picture still to be drawn: what it should show.
     Picture { rect: Rect, description: String },
     /// A drawn picture, PNG.
-    Drawn { rect: Rect, png: Vec<u8> },
+    Drawn { rect: Rect, png: Vec<u8>, description: String },
     /// A chart of the numbers given.
     Chart { rect: Rect, kind: String, title: String, categories: Vec<String>, series: Vec<(String, Vec<f64>)> },
     /// A table, row by row; the first row is the header.
@@ -48,6 +100,7 @@ impl Item {
     pub fn label(&self) -> String {
         match self {
             Self::Shape { preset, text, .. } if !text.is_empty() => format!("a {} shape saying \"{}\"", preset_word(preset), short(text)),
+            Self::Shape { preset, look, .. } if look.behind => format!("a {} behind the text", preset_word(preset)),
             Self::Shape { preset, .. } => format!("a {} shape", preset_word(preset)),
             Self::Text { text, .. } => format!("a text box: \"{}\"", short(text)),
             Self::Picture { description, .. } => format!("a picture: {}", short(description)),
@@ -73,7 +126,7 @@ impl Item {
     pub fn to_apply(&self, encode: &impl Fn(&[u8]) -> String) -> Option<Value> {
         let rect = self.rect();
         Some(match self {
-            Self::Shape { preset, text, fill, .. } => {
+            Self::Shape { preset, text, fill, look, .. } => {
                 let mut v = json!({"kind": "shape", "preset": preset, "rect": rect});
                 if !text.is_empty() {
                     v["text"] = json!(text);
@@ -81,10 +134,15 @@ impl Item {
                 if let Some(f) = fill {
                     v["fill"] = json!(f);
                 }
+                look.write(&mut v);
                 v
             }
-            Self::Text { text, .. } => json!({"kind": "text", "rect": rect, "text": text}),
-            Self::Drawn { png, .. } => json!({"kind": "picture", "rect": rect, "data": encode(png)}),
+            Self::Text { text, look, .. } => {
+                let mut v = json!({"kind": "text", "rect": rect, "text": text});
+                look.write(&mut v);
+                v
+            }
+            Self::Drawn { png, description, .. } => json!({"kind": "picture", "rect": rect, "data": encode(png), "alt": short(description)}),
             Self::Picture { .. } => return None,
             Self::Chart { kind, title, categories, series, .. } => json!({
                 "kind": "chart", "rect": rect, "type": kind, "title": title, "categories": categories,
@@ -131,6 +189,12 @@ pub struct SlideSpec {
     pub body: Vec<String>,
     pub notes: String,
     pub background: Option<Background>,
+    /// The title's and the body's text colour.
+    pub title_color: Option<String>,
+    pub text_color: Option<String>,
+    /// Where the title and the body go, when not where the layout puts them.
+    pub title_rect: Option<Rect>,
+    pub body_rect: Option<Rect>,
     /// Things to add.
     pub items: Vec<Item>,
     /// Ids of existing things to take off the slide.
@@ -178,6 +242,10 @@ impl SlideSpec {
             || self.body != before.body
             || (!self.notes.is_empty() && self.notes != before.notes)
             || self.background.is_some()
+            || self.title_color.is_some()
+            || self.text_color.is_some()
+            || self.title_rect.is_some()
+            || self.body_rect.is_some()
             || !self.items.is_empty()
             || !self.remove.is_empty()
     }
@@ -192,6 +260,16 @@ impl SlideSpec {
         }
         if !self.notes.is_empty() {
             v["notes"] = json!(self.notes);
+        }
+        for (key, colour) in [("titleColor", &self.title_color), ("textColor", &self.text_color)] {
+            if let Some(c) = colour {
+                v[key] = json!(c);
+            }
+        }
+        for (key, rect) in [("titleRect", self.title_rect), ("bodyRect", self.body_rect)] {
+            if let Some(r) = rect {
+                v[key] = json!(r);
+            }
         }
         match &self.background {
             Some(Background::Color(c)) => v["background"] = json!({"color": c}),
@@ -311,7 +389,7 @@ impl Rules {
 }
 
 /// The most items one slide gets from one answer.
-pub const MAX_ITEMS: usize = 8;
+pub const MAX_ITEMS: usize = 12;
 
 fn rect(v: Option<&Value>, (sw, sh): (f64, f64)) -> Option<Rect> {
     let a = v?.as_array()?;
@@ -342,9 +420,9 @@ fn item(v: &Value, rules: Rules) -> Option<Item> {
         "shape" => {
             let preset =
                 v.get("preset").and_then(Value::as_str).filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("rect");
-            Some(Item::Shape { preset: preset.to_owned(), rect, text, fill: colour(v.get("fill")) })
+            Some(Item::Shape { preset: preset.to_owned(), rect, text, fill: colour(v.get("fill")), look: ItemLook::read(v) })
         }
-        "text" => (!text.is_empty()).then_some(Item::Text { rect, text }),
+        "text" => (!text.is_empty()).then(|| Item::Text { rect, text, look: ItemLook::read(v) }),
         "picture" if rules.pictures => {
             let d = v.get("picture").or_else(|| v.get("description")).and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty())?;
             Some(Item::Picture { rect, description: d.chars().take(800).collect() })
@@ -404,7 +482,53 @@ fn spec(s: &Value, rules: Rules) -> Result<SlideSpec, Error> {
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_u64).filter_map(|n| u32::try_from(n).ok()).collect())
         .unwrap_or_default();
-    Ok(SlideSpec { layout, title, body: lines(s.get("body")), notes, background, items, remove, existing: vec![] })
+    Ok(SlideSpec {
+        layout,
+        title,
+        body: lines(s.get("body")),
+        notes,
+        background,
+        title_color: colour(s.get("titleColor")),
+        text_color: colour(s.get("textColor")),
+        title_rect: rect(s.get("titleRect"), rules.size),
+        body_rect: rect(s.get("bodyRect"), rules.size),
+        items,
+        remove,
+        existing: vec![],
+    })
+}
+
+/// The most questions asked at once, and the most answers offered for each.
+pub const MAX_QUESTIONS: usize = 3;
+pub const MAX_OPTIONS: usize = 4;
+
+/// One thing the service needs to know before it can go on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub text: String,
+    /// Likely answers to pick from. The person can always type their own.
+    pub options: Vec<String>,
+}
+
+/// The questions in a reply that asks something instead of doing the work; `Ok` when there are
+/// none.
+pub fn asks(text: &str) -> Result<(), Error> {
+    let Some(inner) = between(text, "questions") else { return Ok(()) };
+    if ["<outline>", "<slides>"].iter().any(|done| text.contains(done)) {
+        return Ok(());
+    }
+    let value: Value = serde_json::from_str(inner).map_err(|e| bad(format!("not JSON: {e}")))?;
+    let questions: Vec<Question> = value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|q| Question { text: text_field(q.get("question")), options: lines(q.get("options")).into_iter().take(MAX_OPTIONS).collect() })
+                .filter(|q| !q.text.is_empty())
+                .take(MAX_QUESTIONS)
+                .collect()
+        })
+        .unwrap_or_default();
+    Err(if questions.is_empty() { bad("no questions") } else { Error::Asks(questions) })
 }
 
 fn slide_list(text: &str) -> Result<Vec<Value>, Error> {

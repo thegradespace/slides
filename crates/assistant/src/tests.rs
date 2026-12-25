@@ -37,11 +37,18 @@ fn rules(pictures: bool) -> Rules {
 }
 
 fn look(pictures: bool) -> Look {
-    Look { pictures, theme_colors: vec![], size: (960.0, 540.0) }
+    Look { pictures, theme_colors: vec![], size: (960.0, 540.0), answers: vec![] }
 }
 
 fn brief(slides: usize, pictures: bool) -> Brief {
-    Brief { request: "A talk for Year 9 on the northern lights".into(), slides, pictures, theme_colors: vec!["#0B1F3A".into()], size: (960.0, 540.0) }
+    Brief {
+        request: "A talk for Year 9 on the northern lights".into(),
+        slides,
+        pictures,
+        theme_colors: vec!["#0B1F3A".into()],
+        size: (960.0, 540.0),
+        answers: vec![],
+    }
 }
 
 #[test]
@@ -283,4 +290,57 @@ fn picture_items_are_drawn_at_their_shape() {
     assert!(matches!(specs[0].items[0], Item::Drawn { .. }));
     let (_, w, h) = fake.pictures.lock().unwrap()[0].clone();
     assert_eq!(w, h, "square box, square picture");
+}
+
+/// A design comes through whole: colours, places, panels behind the words, and how added text looks.
+#[test]
+fn a_slide_design_is_read_and_handed_on() {
+    let text = r##"<slides>{"slides": [{"title": "Sales", "body": ["Up"], "background": {"color": "#0b1530"}, "titleColor": "#ffd166", "textColor": "white",
+        "titleRect": [60, 40, 500, 80], "bodyRect": [60, 140, 2000, 300],
+        "items": [{"kind": "shape", "rect": [0, 0, 24, 540], "fill": "#ffd166", "fillTo": "#ff8a00", "angle": 90, "behind": true},
+                  {"kind": "text", "rect": [600, 400, 300, 60], "text": "42%", "color": "#FFFFFF", "size": 900, "bold": true, "align": "sideways"}]}]}</slides>"##;
+    let got = reply::slides(text, 1, rules(false)).unwrap().remove(0);
+    assert_eq!((got.title_color.as_deref(), got.text_color.as_deref()), (Some("#FFD166"), None), "a colour that is not #RRGGBB is left out");
+    assert_eq!(got.body_rect, Some([0.0, 140.0, 960.0, 300.0]), "kept on the slide");
+    let v = got.to_apply(|_| String::new());
+    assert_eq!(v["titleRect"], serde_json::json!([60.0, 40.0, 500.0, 80.0]));
+    assert_eq!((&v["items"][0]["behind"], &v["items"][0]["fillTo"]), (&serde_json::json!(true), &serde_json::json!("#FF8A00")));
+    assert_eq!((&v["items"][1]["size"], &v["items"][1]["bold"]), (&serde_json::json!(200.0), &serde_json::json!(true)));
+    assert!(v["items"][1].get("align").is_none());
+}
+
+/// It may ask instead of guessing; the answers go back and it is told not to ask again.
+#[test]
+fn questions_are_asked_and_their_answers_sent() {
+    let ask = r#"<questions>[{"question": "Who is it for?", "options": ["Parents", "Pupils", "a", "b", "c"]}, {"question": " "}]</questions>"#;
+    let fake = Fake::answering(&[ask]);
+    match outline(&fake, Some(&key()), &brief(3, false)) {
+        Err(Error::Asks(q)) => {
+            assert_eq!(q.len(), 1);
+            assert_eq!((q[0].text.as_str(), q[0].options.len()), ("Who is it for?", reply::MAX_OPTIONS));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!fake.prompts.lock().unwrap()[0].user.contains("<answers>"));
+    let fake = Fake::answering(&["<outline>\nA\nB\nC\n</outline>"]);
+    let answered = Brief { answers: vec![("Who is it for?".into(), "Parents".into()), ("How long?".into(), String::new())], ..brief(3, false) };
+    outline(&fake, Some(&key()), &answered).unwrap();
+    let asked = &fake.prompts.lock().unwrap()[0].user;
+    assert!(asked.contains("Q: Who is it for?\nA: Parents") && asked.contains("use your judgement") && asked.contains("Do not ask again"), "{asked}");
+    assert!(matches!(reply::asks("<questions>[]</questions>"), Err(Error::BadReply(_))));
+    assert_eq!(reply::asks("<questions>[]</questions><outline>A</outline>"), Ok(()), "a finished answer is used");
+}
+
+/// Titles, bullets and speaker notes follow the plain-writing rules, whichever way they are asked for.
+#[test]
+fn every_prompt_that_writes_carries_the_writing_rules() {
+    let (b, l, slide) = (brief(3, false), look(false), SlideSpec::default());
+    for p in [
+        crate::prompt::outline(&b),
+        crate::prompt::slides(&b, &["A".to_owned()]),
+        crate::prompt::edit(&slide, "Simpler", &l),
+        crate::prompt::revise(&[(0, slide.clone())], "Simpler", &l),
+    ] {
+        assert!(p.system.contains(crate::prompt::PLAIN_WRITING), "{}", p.system);
+    }
 }
