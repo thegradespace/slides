@@ -269,6 +269,43 @@ fn a_short_press_on_the_thumb_does_not_page() {
     assert!((0.0..40.0).contains(&moved), "a 6 pt nudge of the thumb, not a page: {before:?} -> {after:?}");
 }
 
+/// The canvas scroll bars are thin lines at rest, wider under the pointer and in the accent while dragged.
+#[test]
+fn the_scroll_bars_are_slim_and_widen_under_the_pointer() {
+    let mut h = harness();
+    let fit = h.state().canvas_scale;
+    h.state_mut().ui.zoom = Some(fit * 3.0);
+    h.run_steps(4);
+    let canvas = h.state().canvas_rect.unwrap();
+    let accent = crate::theme::Tokens::get(&h.ctx).accent;
+    let middle = pos2(canvas.max.x - 7.0, 0.0).x;
+    let line = |h: &egui_kittest::Harness<'static, SlideApp>, thick: f32| {
+        h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Rect(r) if (r.rect.width() - thick).abs() < 0.1 && (r.rect.center().x - middle).abs() < 0.6 && r.rect.height() > 20.0 => {
+                Some((r.rect, r.fill))
+            }
+            _ => None,
+        })
+    };
+    let (rest, _) = line(&h, 6.0).expect("a thin line at rest");
+    let at = rest.center();
+    h.event(Event::PointerMoved(at));
+    h.run_steps(30);
+    assert!(line(&h, 10.0).is_some(), "wider under the pointer");
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    h.event(button(at, true));
+    h.run_steps(1);
+    h.event(Event::PointerMoved(at + vec2(0.0, 20.0)));
+    h.run_steps(3);
+    let (held, fill) = line(&h, 10.0).expect("the line while dragged");
+    assert_eq!(fill, accent);
+    assert!((held.center().y - at.y - 20.0).abs() < 2.0, "it stays under the pointer: {rest:?} -> {held:?}");
+    h.event(button(at + vec2(0.0, 20.0), false));
+    h.event(Event::PointerMoved(canvas.center()));
+    h.run_steps(30);
+    assert!(line(&h, 6.0).is_some(), "thin again");
+}
+
 /// Only the primary button drags a thumb: a right or middle drag after a left one leaves the
 /// slide where it is.
 #[test]

@@ -11,7 +11,8 @@
 //!
 //! Nothing is sent before the person presses Send on the "Ready to send" card, which says where
 //! the request goes. Keys are the person's own, kept in the keychain and set in Options ›
-//! Assistant. Requests run on a thread; an answer about another presentation is dropped.
+//! Assistant. Requests run on a thread. Each open presentation has its own
+//! questions and answers: an answer waits until its presentation is on show again.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -97,8 +98,27 @@ pub struct Asked {
     pub document: u64,
 }
 
+/// One presentation's part of [`AssistantPane`], kept while another presentation is on show.
+#[derive(Default)]
+struct Kept {
+    request: String,
+    outline: Vec<String>,
+    instruction: String,
+    planned: Option<Job>,
+    running: Option<Running>,
+    proposal: Option<Proposal>,
+    asked: Option<Asked>,
+    answers: Vec<(String, String)>,
+    message: Option<String>,
+    error: Option<Error>,
+}
+
 /// The pane's state.
 pub struct AssistantPane {
+    /// The presentation the questions and answers below are about (`DocState::uid`).
+    document: Option<u64>,
+    /// The other open presentations' questions and answers.
+    kept: std::collections::HashMap<u64, Kept>,
     pub tab: Tab,
     /// Build: what the presentation is for.
     pub request: String,
@@ -133,9 +153,47 @@ pub struct AssistantPane {
     pub sent: usize,
 }
 
+impl AssistantPane {
+    fn swap(&mut self, k: &mut Kept) {
+        let Kept { request, outline, instruction, planned, running, proposal, asked, answers, message, error } = k;
+        std::mem::swap(&mut self.request, request);
+        std::mem::swap(&mut self.outline, outline);
+        std::mem::swap(&mut self.instruction, instruction);
+        std::mem::swap(&mut self.planned, planned);
+        std::mem::swap(&mut self.running, running);
+        std::mem::swap(&mut self.proposal, proposal);
+        std::mem::swap(&mut self.asked, asked);
+        std::mem::swap(&mut self.answers, answers);
+        std::mem::swap(&mut self.message, message);
+        std::mem::swap(&mut self.error, error);
+    }
+}
+
+/// Brings the pane in line with the presentation on show: the last one's questions and answers are kept for its return,
+/// this one's come back. A closed presentation's are dropped.
+fn follow(app: &mut SlideApp) {
+    let Some(here) = app.session.active().map(|d| d.uid) else { return };
+    let st = &mut app.assistant;
+    match st.document {
+        Some(document) if document == here => return,
+        Some(document) => {
+            let mut other = st.kept.remove(&here).unwrap_or_default();
+            st.swap(&mut other);
+            st.kept.insert(document, other);
+        }
+        // The first presentation: what the pane holds is already about it.
+        None => {}
+    }
+    st.document = Some(here);
+    let session = &app.session;
+    app.assistant.kept.retain(|uid, _| session.documents().iter().any(|d| d.uid == *uid));
+}
+
 impl Default for AssistantPane {
     fn default() -> Self {
         Self {
+            document: None,
+            kept: Default::default(),
             tab: Tab::Build,
             request: String::new(),
             count: 6,
@@ -337,6 +395,7 @@ pub fn deck_slides(app: &SlideApp) -> Vec<(usize, SlideSpec)> {
 
 /// Puts `job` on the "Ready to send" card.
 pub fn plan(app: &mut SlideApp, job: Job) {
+    follow(app);
     let st = &mut app.assistant;
     st.asked = None;
     // The slides of an outline are the same request, so what was answered for it still holds.
@@ -350,6 +409,7 @@ pub fn plan(app: &mut SlideApp, job: Job) {
 
 /// Send, from the "Ready to send" card.
 pub fn confirm(app: &mut SlideApp, ctx: Option<&egui::Context>) {
+    follow(app);
     if let Some(job) = app.assistant.planned.take() {
         send(app, job, ctx);
     }
@@ -358,6 +418,7 @@ pub fn confirm(app: &mut SlideApp, ctx: Option<&egui::Context>) {
 /// Go on, under the questions: sends the answers with the request. The person has just answered so
 /// that it can go on, and it goes to the same place, so it is not asked about again.
 pub fn answer(app: &mut SlideApp, ctx: Option<&egui::Context>) {
+    follow(app);
     let Some(asked) = app.assistant.asked.take() else { return };
     if app.session.active().map(|d| d.uid) != Some(asked.document) {
         app.assistant.message = Some("Those questions were about another presentation.".into());
@@ -444,6 +505,7 @@ pub fn stop(app: &mut SlideApp) {
 
 /// Once per frame: takes a finished request's answer.
 pub fn poll(app: &mut SlideApp) {
+    follow(app);
     let Some(running) = app.assistant.running.as_ref() else { return };
     let result = match running.done.try_recv() {
         Ok(result) => result,
@@ -503,6 +565,7 @@ pub fn poll(app: &mut SlideApp) {
 /// Accept on an Edit proposal: each slide takes what changed (text left alone keeps its
 /// formatting), plus its new background and items, all in one undo step.
 pub fn accept(app: &mut SlideApp) {
+    follow(app);
     let Some(p) = app.assistant.proposal.take() else { return };
     if app.session.active().map(|d| d.uid) != Some(p.document) {
         app.assistant.message = Some("That change was for another presentation.".into());

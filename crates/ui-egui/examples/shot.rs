@@ -46,6 +46,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(page) if page.starts_with("file:") => {
             app.run("app.backstage", serde_json::json!({ "page": &page[5..] }))?;
         }
+        // The canvas zoomed in, so its scroll bars show.
+        Some(zoom) if zoom.starts_with("zoom:") => app.ui.zoom = zoom[5..].parse().ok(),
         Some(tab) if tab.starts_with("tab:") => {
             let name = &tab[4..];
             app.ui.tab = name[..1].to_uppercase() + &name[1..];
@@ -120,6 +122,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         harness.hover_at(egui::pos2(900.0, 330.0));
         harness.run_steps(6);
+    }
+    if view.as_deref().is_some_and(|v| v.starts_with("zoom:")) {
+        eprintln!("canvas {:?}", harness.state().canvas_rect);
+    }
+    // SHOT_POINTER=x,y puts the pointer there; SHOT_DRAG=dx,dy then drags from it with the button held.
+    let point = |name: &str| {
+        let text = std::env::var(name).ok()?;
+        let (x, y) = text.split_once(',')?;
+        Some(egui::vec2(x.trim().parse().ok()?, y.trim().parse().ok()?))
+    };
+    if let Some(at) = point("SHOT_POINTER") {
+        let at = at.to_pos2();
+        harness.input_mut().events.push(egui::Event::PointerMoved(at));
+        harness.run_steps(20);
+        if let Some(by) = point("SHOT_DRAG") {
+            let press = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE };
+            harness.input_mut().events.push(press);
+            harness.run_steps(2);
+            harness.input_mut().events.push(egui::Event::PointerMoved(at + by));
+            harness.run_steps(6);
+        }
     }
     let image = harness.render()?;
     image.save(&out)?;

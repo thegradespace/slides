@@ -1,7 +1,19 @@
 use super::{Rect, pos2};
 
 /// Thickness of the canvas scroll bars, in points.
-const SCROLL_BAR: f32 = 10.0;
+const SCROLL_BAR: f32 = 14.0;
+/// The bar's line at rest and under the pointer, in points thick.
+const THIN: f32 = 6.0;
+const WIDE: f32 = 10.0;
+
+/// Where the line lies in `thumb`, the part of the bar that takes the press: in its middle, `grown` from thin (0) to
+/// wide (1), with a little room at each end.
+pub(super) fn line(thumb: Rect, axis: usize, grown: f32) -> Rect {
+    let thick = THIN + (WIDE - THIN) * grown;
+    let mut size = egui::Vec2::splat(thick);
+    size[axis] = (thumb.size()[axis] - 6.0).max(thick);
+    Rect::from_center_size(thumb.center(), size)
+}
 
 /// The canvas scroll bar along `axis` (0 across, 1 down): its track, its thumb for `offset`, and
 /// how far the thumb can travel. `None` when the slide fits that way. `inset` keeps the rulers'

@@ -358,9 +358,16 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
     for (axis, active) in bar_active.into_iter().enumerate() {
         if let Some((track, thumb, _)) = scroll_bar(avail, inset, overflow, offset, axis) {
-            painter.rect_filled(track, CornerRadius::ZERO, t.chrome);
-            let fill = if active { t.text_dim } else { t.text_faint };
-            painter.rect_filled(thumb.shrink(2.0), CornerRadius::same(3), fill);
+            // A thin line at rest, with an edge so it shows over any slide; wider on a track under the pointer, and in
+            // the accent while it is dragged.
+            let id = scroll_id.with(("bar", axis));
+            let grown = ui.ctx().animate_bool(id.with("grown"), active);
+            let line = scroll::line(thumb, axis, grown);
+            let round = |r: Rect| CornerRadius::same((r.width().min(r.height()) / 2.0).round() as u8);
+            let back = line.expand(2.0).lerp_towards(&track, grown);
+            painter.rect_filled(back, round(back), t.chrome.lerp_to_gamma(t.hover, grown));
+            let fill = if ui.ctx().is_being_dragged(id) { t.accent } else { t.text_faint.lerp_to_gamma(t.text_dim, grown) };
+            painter.rect_filled(line, round(line), fill);
         }
     }
 }

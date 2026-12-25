@@ -129,19 +129,29 @@ fn without_an_openai_key_no_picture_is_asked_for() {
 }
 
 #[test]
-fn an_answer_for_another_presentation_changes_nothing() {
+fn an_answer_waits_for_the_presentation_it_is_about() {
     let mut app = app(true, false);
     app.assistant.outline = vec!["A".into(), "B".into(), "C".into()];
     assistant::plan(&mut app, Job::Slides);
     assistant::confirm(&mut app, None);
     let first = app.session.active().unwrap().uid;
+    let count = |app: &SlideApp| app.session.documents().iter().find(|d| d.uid == first).unwrap().doc.slides.len();
     app.run("file.new", json!({})).unwrap();
     let fresh = slides(&app);
-    settle(&mut app);
+    for _ in 0..50 {
+        assistant::poll(&mut app);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     assert_eq!(slides(&app), fresh, "the new presentation is untouched");
-    let original = app.session.documents().iter().find(|d| d.uid == first).unwrap();
-    assert_eq!(original.doc.slides.len(), 2, "and so is the one the request came from");
-    assert!(app.assistant.message.as_deref().unwrap().contains("another presentation"));
+    assert_eq!(count(&app), 2, "and so is the one the request came from, while it is away");
+    assert!(app.assistant.running.is_none() && app.assistant.outline.is_empty() && app.assistant.message.is_none(), "it has its own Assistant");
+    app.assistant.request = "Something else".into();
+
+    let at = app.session.documents().iter().position(|d| d.uid == first).unwrap();
+    app.session.set_active(at);
+    settle(&mut app);
+    assert_eq!(count(&app), 5, "back on show, it gets its slides: {:?} {:?}", app.assistant.message, app.assistant.error);
+    assert!(app.assistant.request.is_empty());
 }
 
 #[test]
