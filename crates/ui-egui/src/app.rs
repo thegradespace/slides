@@ -228,6 +228,8 @@ impl SlideApp {
             return;
         }
         self.tick_hidden_show(ctx, web_time::Instant::now());
+        // Here and not in `ui`, which does not run while the window is hidden.
+        show::settle_window(self, ctx, web_time::Instant::now());
         crate::assistant::poll(self);
         // `raw_input_hook` runs before `App::logic`. In a full pass egui has already built
         // `PointerState` and `keys_down` from every injected event, so retracting the events after
@@ -309,7 +311,6 @@ impl SlideApp {
         canvas::trackpad_twist(self, &ctx);
         eyedropper::tick(self, &ctx);
         self.opening_ui(&ctx);
-        show::settle_window(self, &ctx);
         if self.show.is_some() {
             self.anim_preview = None;
             show::ui(self, ui);

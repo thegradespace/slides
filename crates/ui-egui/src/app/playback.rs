@@ -38,11 +38,16 @@ impl SlideApp {
         let mut place = None;
         if !reading && let Some(screens) = self.services.screens.as_ref() {
             place = show::place(&screens.list(), &self.ui.show_monitor, presenter);
+            // Started again before the last show's window was put back: this show does that.
+            let owed = self.window_back.take().map(|(to, _)| to);
+            if let Some(p) = place.as_mut() {
+                p.back_to = owed;
+            }
             let here = screens.list().into_iter().find(|s| s.here).map(|s| s.rect);
             if let Some(p) = place.as_mut()
                 && here != Some(p.audience)
             {
-                p.back_to = screens.origin();
+                p.back_to = owed.or_else(|| screens.origin());
                 screens.move_window(p.audience.min + show::INSET);
             }
         }

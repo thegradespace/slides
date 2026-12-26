@@ -256,8 +256,8 @@ pub struct SlideApp {
     /// The live polls started in the current show.
     pub polls: live_poll::LivePolls,
     /// Where to put the main window back once a show that moved it has left full screen, and
-    /// the frame the show ended on.
-    pub(crate) window_back: Option<(egui::Pos2, u64)>,
+    /// the wait for the system to finish that.
+    pub(crate) window_back: Option<(egui::Pos2, show::LeavingFullScreen)>,
     /// Current slide's animations playing on the editor canvas (not the full-screen show).
     anim_preview: Option<AnimPreview>,
     /// Where the Reuse Slides picker inserts: the presentation and slide current when it opened.

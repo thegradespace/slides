@@ -664,13 +664,43 @@ pub struct Placement {
 }
 
 /// Swap screens: the main window leaves full screen, moves to the other screen, and fills it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Swap {
     Idle,
-    /// Full screen was turned off on this frame number; waiting for the window to come out of it.
-    Leaving(u64),
+    /// Full screen was turned off; waiting for the window to come out of it.
+    Leaving(LeavingFullScreen),
     /// Moved; full screen goes on at the next frame.
     Entering,
+}
+
+/// The wait for the system to finish taking the main window out of full screen. The window must
+/// not move before that: on the Mac, a window moved during the animation is left open but never
+/// drawn, and choosing it in the Dock does not bring it back. The window's own full-screen flag
+/// is no guide, because it clears when the animation starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LeavingFullScreen {
+    since: web_time::Instant,
+    /// Since when the window has been on the desktop without a break.
+    settled: Option<web_time::Instant>,
+}
+
+impl LeavingFullScreen {
+    /// The window counts as out once it has been on the desktop for this long.
+    const STEADY: std::time::Duration = std::time::Duration::from_millis(300);
+    /// Go ahead after this long whatever the system says (the person may have changed desktop).
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+    /// How often to look.
+    pub(crate) const LOOK: std::time::Duration = std::time::Duration::from_millis(30);
+
+    pub(crate) fn new(now: web_time::Instant) -> Self {
+        Self { since: now, settled: None }
+    }
+
+    /// Whether the window is out of full screen, given whether it is on the desktop now.
+    pub(crate) fn done(&mut self, on_desktop: bool, now: web_time::Instant) -> bool {
+        self.settled = if on_desktop { self.settled.or(Some(now)) } else { None };
+        self.settled.is_some_and(|at| now.duration_since(at) >= Self::STEADY) || now.duration_since(self.since) >= Self::LIMIT
+    }
 }
 
 /// How far a moved window sits inside its new screen, so the system puts it on that screen.

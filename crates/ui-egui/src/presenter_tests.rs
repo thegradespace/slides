@@ -38,6 +38,7 @@ fn presenter_view_needs_a_second_display() {
 struct TwoScreens {
     screens: Vec<crate::Screen>,
     moves: std::sync::Arc<std::sync::Mutex<Vec<egui::Pos2>>>,
+    on_desktop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn laptop() -> crate::Screen {
@@ -68,11 +69,17 @@ impl crate::Screens for TwoScreens {
     fn move_window(&self, to: egui::Pos2) {
         self.moves.lock().unwrap().push(to);
     }
+    fn on_desktop(&self) -> bool {
+        self.on_desktop.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 fn app_on(screens: Vec<crate::Screen>) -> (SlideApp, std::sync::Arc<std::sync::Mutex<Vec<egui::Pos2>>>) {
     let moves = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let services = Services { screens: Some(Box::new(TwoScreens { screens, moves: moves.clone() })), ..Default::default() };
+    let services = Services {
+        screens: Some(Box::new(TwoScreens { screens, moves: moves.clone(), on_desktop: std::sync::Arc::new(true.into()) })),
+        ..Default::default()
+    };
     (SlideApp::new(Session::with_new(), services), moves)
 }
 
@@ -144,13 +151,45 @@ fn reading_view_never_moves_the_window() {
     assert!(moves.lock().unwrap().is_empty());
 }
 
+/// John, 2026-12-26: "anytime i press F5 and press esc, the slide hides, I select it but it doesnt
+/// come up". The window was moved while the Mac was still animating it out of full screen.
 #[test]
-fn after_the_show_the_window_goes_back_where_it_was() {
+fn after_the_show_the_window_goes_back_only_once_it_has_left_full_screen() {
+    use web_time::Duration;
     let (mut app, moves) = app_on(vec![laptop(), benq()]);
-    app.window_back = Some((egui::pos2(100.0, 80.0), 0));
+    let on_desktop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    app.services.screens = Some(Box::new(TwoScreens { screens: vec![laptop(), benq()], moves: moves.clone(), on_desktop: on_desktop.clone() }));
+    let start = web_time::Instant::now();
+    let home = egui::pos2(100.0, 80.0);
     let ctx = egui::Context::default();
-    let mut out = ctx.run_ui(Default::default(), |ui| crate::show::settle_window(&mut app, ui.ctx()));
-    out.textures_delta.clear();
+    let at = |app: &mut SlideApp, ms: u64| {
+        crate::show::settle_window(app, &ctx, start + Duration::from_millis(ms));
+        moves.lock().unwrap().len()
+    };
+    app.window_back = Some((home, crate::show::LeavingFullScreen::new(start)));
+    assert_eq!(at(&mut app, 0), 0, "the animation has not begun yet");
+    on_desktop.store(false, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(at(&mut app, 15), 0);
+    assert_eq!(at(&mut app, 500), 0, "still animating");
+    on_desktop.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(at(&mut app, 520), 0, "just landed");
+    assert_eq!(at(&mut app, 830), 1, "settled: back where it was");
+    assert_eq!(moves.lock().unwrap().last(), Some(&home));
     assert!(app.window_back.is_none());
-    assert_eq!(moves.lock().unwrap().last(), Some(&egui::pos2(100.0, 80.0)));
+
+    // Never seen on the desktop (the person changed desktop): it still goes back.
+    on_desktop.store(false, std::sync::atomic::Ordering::Relaxed);
+    app.window_back = Some((home, crate::show::LeavingFullScreen::new(start)));
+    assert_eq!(at(&mut app, 2900), 1);
+    assert_eq!(at(&mut app, 3000), 2);
+}
+
+#[test]
+fn a_show_started_before_the_window_is_back_still_returns_it_home() {
+    let (mut app, _) = app_on(vec![laptop(), benq()]);
+    let home = egui::pos2(300.0, 200.0);
+    app.window_back = Some((home, crate::show::LeavingFullScreen::new(web_time::Instant::now())));
+    app.start_show(0, false);
+    assert!(app.window_back.is_none(), "nothing moves the window during the new show");
+    assert_eq!(app.show.as_ref().unwrap().place.as_ref().unwrap().back_to, Some(home));
 }

@@ -791,5 +791,18 @@ mod screens {
         fn move_window(&self, to: egui::Pos2) {
             self.0.set_outer_position(winit::dpi::LogicalPosition::new(f64::from(to.x), f64::from(to.y)));
         }
+
+        /// Found among the app's windows by title and size. False when it isn't found, so the
+        /// caller waits out its time limit.
+        #[cfg(target_os = "macos")]
+        fn on_desktop(&self) -> bool {
+            let Some(mtm) = objc2::MainThreadMarker::new() else { return false };
+            let size = self.0.outer_size().to_logical::<f64>(self.0.scale_factor());
+            let title = self.0.title();
+            objc2_app_kit::NSApplication::sharedApplication(mtm).windows().iter().any(|w| {
+                let f = w.frame().size;
+                w.isOnActiveSpace() && w.title().to_string() == title && (f.width - size.width).abs() < 2.0 && (f.height - size.height).abs() < 2.0
+            })
+        }
     }
 }

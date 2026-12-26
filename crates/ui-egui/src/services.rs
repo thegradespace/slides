@@ -102,4 +102,9 @@ pub trait Screens {
     fn origin(&self) -> Option<egui::Pos2>;
     /// Moves the main window's outer top-left corner to `to`.
     fn move_window(&self, to: egui::Pos2);
+    /// Whether the main window is on the desktop being shown. On the Mac it is not while the
+    /// system animates it out of full screen, and moving it then leaves it open but never drawn.
+    fn on_desktop(&self) -> bool {
+        true
+    }
 }
