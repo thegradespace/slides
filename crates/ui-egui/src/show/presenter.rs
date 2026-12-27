@@ -211,6 +211,22 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                     swap = true;
                 }
             });
+            if let Some(notice) = show.poll_notice.clone() {
+                ui.add_space(8.0);
+                egui::Frame::NONE
+                    .fill(Color32::from_rgb(0x33, 0x27, 0x0f))
+                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(0xc9, 0x8a, 0x2b)))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if button(ui, "OK").clicked() {
+                                show.poll_seen = true;
+                            }
+                            ui.add(egui::Label::new(egui::RichText::new(notice).size(14.0).color(Color32::from_gray(240))).wrap());
+                        });
+                    });
+            }
             ui.add_space(8.0);
             let avail = ui.available_rect_before_wrap();
             if show.presenter_grid {
@@ -258,7 +274,11 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
             }
             // The poll's bars, or the scores: the audience sees them on the slide, the presenter here.
             if let Some(panel) = &show.poll_panel {
-                paint_poll_panel(ui.painter(), Rect::from_min_max(pos2(left.min.x, cr.max.y + 10.0), left.max), panel);
+                let area = Rect::from_min_max(pos2(left.min.x, cr.max.y + 10.0), left.max);
+                paint_poll_panel(ui.painter(), area, panel);
+                if let Some(name) = remove_name(ui, area, panel) {
+                    show.poll_unname = Some(name);
+                }
             }
             let nr = next_rect(right, doc);
             ui.painter().text(right.min, Align2::LEFT_TOP, "Next", theme::font(13.0), Color32::from_gray(170));
@@ -318,13 +338,44 @@ pub(super) fn presenter_notes(ui: &mut Ui, notes: &deckcraft_model::text::TextBo
     }
 }
 
+/// How tall each row of a poll's panel is in `area`.
+fn poll_row_height(area: Rect, panel: &crate::live_poll::Panel) -> f32 {
+    (area.height() / panel.rows.len().max(1) as f32).min(26.0)
+}
+
+/// Room at the right of each player's row for "Remove", which takes the name off the scoreboard.
+const REMOVE_W: f32 = 64.0;
+
+/// "Remove" beside each player's name; the name whose button was pressed.
+fn remove_name(ui: &mut Ui, area: Rect, panel: &crate::live_poll::Panel) -> Option<String> {
+    let row_h = poll_row_height(area, panel);
+    if area.width() < 260.0 || row_h < 12.0 {
+        return None;
+    }
+    let mut chosen = None;
+    for (i, row) in panel.rows.iter().enumerate().filter(|(_, r)| r.player) {
+        let at = Rect::from_min_size(pos2(area.max.x - REMOVE_W + 8.0, area.min.y + row_h * i as f32), vec2(REMOVE_W - 8.0, row_h));
+        let label = format!("Remove the name {}", row.label);
+        let resp = ui.interact(at, ui.scope_id().with(("remove-name", i)), egui::Sense::click()).on_hover_text("Takes this name off the scoreboard");
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        let ink = if resp.hovered() || resp.has_focus() { Color32::WHITE } else { Color32::from_rgb(0x9c, 0xc0, 0xff) };
+        ui.painter().text(at.right_center(), Align2::RIGHT_CENTER, "Remove", theme::font((row_h * 0.5).clamp(9.0, 12.5)), ink);
+        if resp.clicked() {
+            chosen = Some(row.label.clone());
+        }
+    }
+    chosen
+}
+
 /// A live poll's answers with their bars and counts (or a scoreboard's names and points) in
 /// the space under the presenter's slide.
 fn paint_poll_panel(painter: &egui::Painter, area: Rect, panel: &crate::live_poll::Panel) {
     if panel.rows.is_empty() || area.height() < 24.0 || area.width() < 120.0 {
         return;
     }
-    let row_h = (area.height() / panel.rows.len() as f32).min(26.0);
+    let row_h = poll_row_height(area, panel);
+    let players = panel.rows.iter().any(|r| r.player) && area.width() >= 260.0;
+    let area = if players { Rect::from_min_max(area.min, pos2(area.max.x - REMOVE_W, area.max.y)) } else { area };
     let size = (row_h * 0.52).clamp(9.0, 13.5);
     let label_w = area.width() * 0.34;
     let figure_w = 44.0;

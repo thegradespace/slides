@@ -23,6 +23,12 @@ struct State {
     closed: Option<bool>,
     ended: usize,
     down: bool,
+    /// The server has started again and holds no poll.
+    lost: bool,
+    resumed: Vec<(String, Spec, u32, Vec<deckcraft_polls::Score>)>,
+    unnamed: Vec<String>,
+    /// Votes that arrive just before the poll is closed.
+    late: Vec<usize>,
 }
 
 #[derive(Default)]
@@ -39,6 +45,9 @@ impl Server for Fake {
         let mut s = self.0.lock().unwrap();
         if s.down {
             return Err(Error::Network);
+        }
+        if s.lost {
+            return Err(Error::Gone);
         }
         s.rounds.push(spec.clone());
         s.counts = vec![0; spec.options.len()];
@@ -57,7 +66,14 @@ impl Server for Fake {
     }
     fn tally(&self, _: &str, _: &Live) -> Result<Tally, Error> {
         let s = self.0.lock().unwrap();
+        if s.down {
+            return Err(Error::Network);
+        }
+        if s.lost {
+            return Err(Error::Gone);
+        }
         Ok(Tally {
+            present: Some(7),
             open: s.closed.is_none(),
             revealed: s.closed == Some(true),
             counts: s.counts.clone(),
@@ -69,11 +85,41 @@ impl Server for Fake {
         })
     }
     fn close(&self, _: &str, _: &Live, reveal: bool) -> Result<(), Error> {
-        self.0.lock().unwrap().closed = Some(reveal);
+        let mut s = self.0.lock().unwrap();
+        if s.down {
+            return Err(Error::Network);
+        }
+        if s.lost {
+            return Err(Error::Gone);
+        }
+        for option in std::mem::take(&mut s.late) {
+            s.counts[option] += 1;
+        }
+        s.closed = Some(reveal);
+        Ok(())
+    }
+    fn resume(&self, _: &str, poll: &Live, spec: &Spec, _: bool, round: u32, carry: &[deckcraft_polls::Score]) -> Result<Live, Error> {
+        let mut s = self.0.lock().unwrap();
+        if s.down {
+            return Err(Error::Network);
+        }
+        s.lost = false;
+        s.closed = None;
+        s.counts = vec![0; spec.options.len()];
+        s.scores.clear();
+        s.resumed.push((poll.code.clone(), spec.clone(), round, carry.to_vec()));
+        Ok(poll.clone())
+    }
+    fn unname(&self, _: &str, _: &Live, name: &str) -> Result<(), Error> {
+        self.0.lock().unwrap().unnamed.push(name.to_owned());
         Ok(())
     }
     fn end(&self, _: &str, _: &Live) -> Result<(), Error> {
-        self.0.lock().unwrap().ended += 1;
+        let mut s = self.0.lock().unwrap();
+        if s.down {
+            return Err(Error::Network);
+        }
+        s.ended += 1;
         Ok(())
     }
 }
@@ -142,7 +188,10 @@ fn nothing_is_sent_until_v_then_votes_show_and_ending_the_show_ends_the_poll() {
     let view = h.state().polls.view(id).unwrap();
     assert_eq!((view.counts, view.voters), (vec![2, 0, 1], 3));
     // Presenter View, which shows the slide without the panel, says how the poll is going.
-    assert_eq!(h.state().show.as_ref().and_then(|s| s.poll_note.clone()).as_deref(), Some("Poll open, code ABC234: 3 answers. V closes voting"));
+    assert_eq!(
+        h.state().show.as_ref().and_then(|s| s.poll_note.clone()).as_deref(),
+        Some("Poll open, code ABC234: 3 answers from 7 phones. V closes voting")
+    );
 
     // V again closes voting and shows the right answer.
     press_v(&mut h);
@@ -355,4 +404,89 @@ fn a_presentation_without_a_scoreboard_asks_for_no_names() {
 fn a_new_installation_uses_gradespaces_polls_server() {
     assert_eq!(deckcraft_engine::Prefs::default().polls_server, "vote.thegradespace.com");
     assert!(deckcraft_polls::base_address(deckcraft_engine::DEFAULT_POLLS_SERVER).is_ok());
+}
+
+#[test]
+fn votes_that_arrive_just_before_the_next_question_or_the_end_are_kept() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = quiz_show();
+    press_v(&mut h);
+    fake.vote(0);
+    h.state_mut().polls.step_all();
+    // Two more come in after the last count, then the presenter moves straight on.
+    fake.0.lock().unwrap().late = vec![0, 1];
+    next_slide(&mut h);
+    press_v(&mut h);
+    let counts = |h: &Harness<'_, SlideApp>| h.state().polls.results().map(|r| r.rounds.iter().map(|r| r.counts.clone()).collect::<Vec<_>>());
+    assert_eq!(counts(&h), Some(vec![vec![2, 1], vec![0, 0, 0]]));
+
+    // The show ends with the second question open: it is closed and counted, points and all.
+    fake.0.lock().unwrap().late = vec![1, 1, 2];
+    fake.0.lock().unwrap().scores = vec![deckcraft_polls::Score { name: "Ada".into(), points: 2 }];
+    let _ = h.state_mut().polls.end_all();
+    let ended = h.state_mut().polls.take_ended();
+    let results = ended[0].results.clone().unwrap();
+    assert_eq!(results.rounds[1].counts, [0, 2, 1]);
+    assert_eq!(results.players, [("Ada".to_owned(), 2)]);
+    assert!(ended[0].deleted && !ended[0].late);
+}
+
+#[test]
+fn after_a_server_restart_the_poll_is_put_back_and_no_points_are_lost() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = quiz_show();
+    let ids: Vec<_> = h.state().session.active().unwrap().doc.slides.iter().map(|s| s.id).collect();
+    let score = |name: &str, points| deckcraft_polls::Score { name: name.into(), points };
+    press_v(&mut h);
+    fake.vote(0);
+    fake.vote(0);
+    fake.0.lock().unwrap().scores = vec![score("Ada", 3), score("Ben", 1)];
+    h.state_mut().polls.step_all();
+    fake.0.lock().unwrap().lost = true;
+    h.state_mut().polls.step_all();
+    {
+        let s = fake.0.lock().unwrap();
+        let (code, spec, round, carry) = &s.resumed[0];
+        assert_eq!((code.as_str(), spec.question.as_str(), *round, carry.len()), ("ABC234", "Capital of France?", 1, 2));
+    }
+    let view = h.state().polls.view(ids[1]).unwrap();
+    assert_eq!((view.open, view.counts, view.error), (true, vec![2, 0], None), "the room still sees the answers it gave");
+    h.run_steps(2);
+    assert!(h.state().show.as_ref().unwrap().poll_notice.as_deref().is_some_and(|n| n.contains("under the same code")));
+    // Ada's phone is back; Ben's is not, and he keeps his point.
+    fake.0.lock().unwrap().scores = vec![score("Ada", 3)];
+    h.state_mut().polls.step_all();
+    assert_eq!(h.state().polls.scores(), Some((vec![("Ada".to_owned(), 3), ("Ben".to_owned(), 1)], 2)));
+
+    // Lost again between questions: the next question puts it back as its own round.
+    press_v(&mut h);
+    fake.0.lock().unwrap().lost = true;
+    next_slide(&mut h);
+    press_v(&mut h);
+    assert_eq!(fake.0.lock().unwrap().resumed[1].2, 2);
+    assert_eq!(h.state().polls.view(ids[2]).unwrap().code.as_deref(), Some("ABC234"));
+
+    // The presenter takes a name off: here at once, and on the server.
+    next_slide(&mut h);
+    h.state_mut().show.as_mut().unwrap().poll_unname = Some("Ben".into());
+    h.run_steps(2);
+    assert_eq!(fake.0.lock().unwrap().unnamed, ["Ben"]);
+    assert_eq!(h.state().polls.scores().unwrap().0, [("Ada".to_owned(), 3)]);
+}
+
+#[test]
+fn names_are_called_deleted_only_when_the_server_says_so() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    for down in [false, true] {
+        let (mut h, fake) = quiz_show();
+        press_v(&mut h);
+        fake.vote(0);
+        h.state_mut().polls.step_all();
+        fake.0.lock().unwrap().down = down;
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+        let said = h.state().toast.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+        assert_eq!(said.contains("has deleted its copy"), !down, "{said}");
+        assert_eq!(said.contains("still on the polls server"), down, "{said}");
+    }
 }

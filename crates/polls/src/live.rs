@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::{Error, Live, Server, Spec, Tally};
+use crate::{Error, Live, Score, Server, Spec, Tally};
 
 /// The header the presenter's token travels in: never in an address, which servers log.
 const HOST_TOKEN: &str = "x-host-token";
@@ -36,6 +36,8 @@ fn read(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result
 pub(crate) fn reply(status: u16, value: Value) -> Result<Value, Error> {
     match status {
         200..=299 => Ok(value),
+        404 if value.get("error").is_some() => Err(Error::Gone),
+        410 => Err(Error::Ended),
         _ => match value.get("error").and_then(Value::as_str) {
             // The server's own short reason, cut in case something else answered at that address.
             Some(why) => Err(Error::Refused(why.chars().take(120).collect())),
@@ -67,7 +69,26 @@ impl Server for Http {
             .map(|_| ())
     }
 
+    fn resume(&self, base: &str, poll: &Live, spec: &Spec, names: bool, round: u32, carry: &[Score]) -> Result<Live, Error> {
+        let carry: Vec<Value> = carry.iter().map(|s| json!({"name": s.name, "points": s.points})).collect();
+        let body = json!({
+            "question": spec.question, "options": spec.options, "correct": spec.correct, "names": names,
+            "code": poll.code, "token": poll.token, "round": round, "carry": carry,
+        });
+        let value = read(agent().post(format!("{base}/api/polls")).send_json(body))?;
+        serde_json::from_value(value).map_err(|_| Error::BadReply)
+    }
+
+    fn unname(&self, base: &str, poll: &Live, name: &str) -> Result<(), Error> {
+        read(agent().post(format!("{base}/api/polls/{}/unname", poll.code)).header(HOST_TOKEN, &poll.token).send_json(json!({"name": name})))
+            .map(|_| ())
+    }
+
+    /// A poll the server no longer has is as gone as one it has just deleted.
     fn end(&self, base: &str, poll: &Live) -> Result<(), Error> {
-        read(agent().delete(format!("{base}/api/polls/{}", poll.code)).header(HOST_TOKEN, &poll.token).call()).map(|_| ())
+        match read(agent().delete(format!("{base}/api/polls/{}", poll.code)).header(HOST_TOKEN, &poll.token).call()) {
+            Ok(_) | Err(Error::Gone | Error::Ended) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 }

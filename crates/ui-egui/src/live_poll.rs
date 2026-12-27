@@ -10,6 +10,12 @@
 //! `is_scoreboard`) asks players for a name and shows the scores on that slide. Ending the show
 //! ends the poll, and the server forgets it, its votes and its names.
 //!
+//! A question's count is final only when the server has been asked for it after voting closed:
+//! that happens before the next question goes in and before the show's poll ends, so the results
+//! kept on this computer hold every vote. If the server restarts during a show it has forgotten
+//! the poll; it is put back under the same code with the points so far, and the phones send
+//! their answers again.
+//!
 //! Each poll slide that has run has one worker thread that talks to the server, so a slow
 //! network never holds up the show; the slide draws whatever the worker last heard.
 
@@ -42,15 +48,29 @@ struct Shared {
     live: Option<Live>,
     tally: Option<Tally>,
     error: Option<Error>,
-    /// The presenter asked to close voting; `closed` once the server has.
+    /// The presenter asked to close voting; `closed` once the server has, and `counted` once the
+    /// count has been read after that, so no vote is missing from it.
     close: bool,
     closed: bool,
+    counted: bool,
+    /// The count from before the server restarted, until as many phones have answered again.
+    kept: Option<Tally>,
     /// The show is over: stop.
     end: bool,
     /// Which round of the show's poll this slide is, from 1.
     round: u32,
     /// Another slide's question has taken over the poll: this one keeps its last count.
     retired: bool,
+}
+
+impl Shared {
+    /// The count to show and to keep.
+    fn best(&self) -> Option<&Tally> {
+        match (&self.kept, &self.tally) {
+            (Some(kept), Some(now)) if kept.voters > now.voters => Some(kept),
+            (kept, now) => now.as_ref().or(kept.as_ref()),
+        }
+    }
 }
 
 /// The show's one poll on the server, which every poll slide's run shares.
@@ -63,6 +83,32 @@ struct Room {
     /// Every named player, best first, for the results kept on this computer.
     everyone: Vec<Score>,
     players: usize,
+    /// The points from before the server restarted: a player who hasn't come back keeps theirs.
+    carried: Vec<Score>,
+    /// How many phones are here now, and what the presenter should know about.
+    present: Option<usize>,
+    notice: Option<String>,
+    /// The question before the one being put in, until its final count has been read.
+    unfinished: Option<Arc<Mutex<Shared>>>,
+}
+
+impl Room {
+    fn hear(&mut self, t: &Tally) {
+        self.present = t.present;
+        if self.carried.is_empty() {
+            self.scores = t.scores.clone();
+            self.everyone = t.everyone.clone();
+            self.players = t.players;
+            return;
+        }
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        let mut all = t.everyone.clone();
+        all.extend(self.carried.iter().filter(|c| !t.everyone.iter().any(|e| same(&e.name, &c.name))).cloned());
+        all.sort_by(|a, b| b.points.cmp(&a.points).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        self.players = all.len();
+        self.scores = all.iter().take(10).cloned().collect();
+        self.everyone = all;
+    }
 }
 
 fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -75,7 +121,7 @@ struct Run {
     shared: Arc<Mutex<Shared>>,
     room: Arc<Mutex<Room>>,
     /// The join address as QR squares, once the poll has its code.
-    squares: Option<Vec<Vec<bool>>>,
+    squares: Option<(String, Vec<Vec<bool>>)>,
 }
 
 impl Drop for Run {
@@ -85,29 +131,90 @@ impl Drop for Run {
     }
 }
 
-/// One round of a poll slide's work: put its question to the show's poll (making the poll if
-/// this is the first), close it when asked, or read the count. False when there is nothing more
-/// to do.
-fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>, room: &Mutex<Room>) -> bool {
-    let (live, close, closed, end, retired, round) = {
+/// Closes a question if it is still open and reads its final count.
+fn settle(server: &dyn Server, base: &str, live: &Live, shared: &Mutex<Shared>, room: &Mutex<Room>) -> Result<(), Error> {
+    let (closed, counted, round) = {
         let s = lock(shared);
-        (s.live.clone(), s.close, s.closed, s.end, s.retired, s.round)
+        (s.closed, s.counted, s.round)
     };
-    if end || retired {
+    if counted {
+        return Ok(());
+    }
+    if !closed {
+        server.close(base, live, false)?;
+    }
+    let t = server.tally(base, live)?;
+    lock(room).hear(&t);
+    let mut s = lock(shared);
+    s.closed = true;
+    s.counted = true;
+    if t.round == 0 || t.round == round {
+        s.tally = Some(t);
+    }
+    Ok(())
+}
+
+/// Puts the poll back on a server that has lost it, with `spec` as its question `round`.
+fn put_back(server: &dyn Server, base: &str, live: &Live, spec: &Spec, round: u32, room: &Mutex<Room>) -> Result<Live, Error> {
+    let (names, points) = {
+        let r = lock(room);
+        (r.names, if r.everyone.is_empty() { r.scores.clone() } else { r.everyone.clone() })
+    };
+    let now = server.resume(base, live, spec, names, round, &points)?;
+    let mut r = lock(room);
+    r.carried = points;
+    r.notice = Some(if now.code == live.code {
+        "The polls server restarted. The poll is back under the same code, and the phones are joining again by themselves.".to_owned()
+    } else {
+        format!("The polls server restarted. A new code, {}, is on the screen. The answers so far are safe on this computer.", now.code)
+    });
+    r.live = Some(now.clone());
+    Ok(now)
+}
+
+/// Puts a slide's question to the show's poll, making the poll if this is the first. The
+/// question before it is closed and counted first.
+fn put(server: &dyn Server, base: &str, spec: &Spec, room: &Mutex<Room>) -> Result<(Live, u32), Error> {
+    let (running, names, unfinished) = {
+        let r = lock(room);
+        (r.live.clone(), r.names, r.unfinished.clone())
+    };
+    let Some(live) = running else {
+        let live = server.create(base, spec, names)?;
+        lock(room).live = Some(live.clone());
+        return Ok((live, 1));
+    };
+    let mut last = 0;
+    if let Some(before) = unfinished {
+        match settle(server, base, &live, &before, room) {
+            Ok(()) => {}
+            // The server has lost it: what was last counted is all there is.
+            Err(Error::Gone) => lock(&before).counted = true,
+            Err(e) => return Err(e),
+        }
+        last = lock(&before).round;
+        lock(room).unfinished = None;
+    }
+    match server.next(base, &live, spec) {
+        Ok(round) => Ok((live, round)),
+        Err(Error::Gone) => put_back(server, base, &live, spec, last + 1, room).map(|live| (live, last + 1)),
+        Err(e) => Err(e),
+    }
+}
+
+/// One round of a poll slide's work: put its question to the show's poll, close it when asked,
+/// or read the count. False when there is nothing more to do.
+fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>, room: &Mutex<Room>) -> bool {
+    let (live, close, closed, over, round) = {
+        let s = lock(shared);
+        (s.live.clone(), s.close, s.closed, s.end || s.retired || s.counted, s.round)
+    };
+    if over {
         return false;
     }
     let Some(live) = live else {
-        let (running, names) = {
-            let r = lock(room);
-            (r.live.clone(), r.names)
-        };
-        let made = match running {
-            Some(live) => server.next(base, &live, spec).map(|round| (live, round)),
-            None => server.create(base, spec, names).map(|live| (live, 1)),
-        };
-        return match made {
+        return match put(server, base, spec, room) {
             Ok((live, round)) => {
-                lock(room).live = Some(live.clone());
                 let mut s = lock(shared);
                 s.live = Some(live);
                 s.round = round;
@@ -121,16 +228,20 @@ fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>, ro
             }
         };
     };
-    if close && !closed {
-        match server.close(base, &live, true) {
-            Ok(()) => lock(shared).closed = true,
-            Err(e) => {
-                lock(shared).error = Some(e);
-                return true;
-            }
+    let count = || {
+        if close && !closed {
+            server.close(base, &live, true)?;
+            lock(shared).closed = true;
         }
+        server.tally(base, &live)
+    };
+    let heard = count();
+    // Another question took over, or the show ended, while the server was answering: whoever did
+    // that reads the final count.
+    if lock(shared).retired || lock(shared).end {
+        return false;
     }
-    match server.tally(base, &live) {
+    match heard {
         // The count is for a later slide's question: this one is over.
         Ok(t) if t.round != 0 && t.round != round => {
             let mut s = lock(shared);
@@ -139,21 +250,99 @@ fn step(server: &dyn Server, base: &str, spec: &Spec, shared: &Mutex<Shared>, ro
             false
         }
         Ok(t) => {
-            {
-                let mut r = lock(room);
-                r.scores = t.scores.clone();
-                r.everyone = t.everyone.clone();
-                r.players = t.players;
-            }
+            lock(room).hear(&t);
             let mut s = lock(shared);
+            s.counted = s.closed;
             s.tally = Some(t);
             s.error = None;
+            !s.counted
+        }
+        Err(Error::Gone) if lock(shared).closed => {
+            // Closed, and lost before the last count: the count before it stands.
+            lock(shared).counted = true;
+            false
+        }
+        Err(Error::Gone) => {
+            let back = put_back(server, base, &live, spec, round, room);
+            let mut s = lock(shared);
+            match back {
+                Ok(live) => {
+                    s.kept = s.best().cloned();
+                    s.tally = Some(Tally { open: true, counts: vec![0; spec.options.len()], round, ..Tally::default() });
+                    s.live = Some(live);
+                    s.error = None;
+                }
+                Err(e) => s.error = Some(e),
+            }
             true
         }
         Err(e) => {
             lock(shared).error = Some(e);
             true
         }
+    }
+}
+
+/// What came of ending a show: the results with their final counts, and whether the server has
+/// deleted its copy. When it could not be reached a second one follows once it has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub show: u64,
+    pub results: Option<crate::poll_results::Results>,
+    pub deleted: bool,
+    /// The deletion was tried again after a first `Ended` said it had failed.
+    pub late: bool,
+}
+
+/// What the show's polls came to, as last counted.
+fn results_of<'a>(runs: impl Iterator<Item = &'a Run>, room: &Mutex<Room>) -> Option<crate::poll_results::Results> {
+    let mut rounds: Vec<(u32, crate::poll_results::Round)> = runs
+        .filter_map(|run| {
+            let s = lock(&run.shared);
+            let t = s.best()?;
+            s.live.as_ref()?;
+            Some((
+                s.round,
+                crate::poll_results::Round {
+                    question: run.spec.question.clone(),
+                    options: run.spec.options.clone(),
+                    counts: t.counts.clone(),
+                    correct: run.spec.correct,
+                    voters: t.voters,
+                },
+            ))
+        })
+        .collect();
+    rounds.sort_by_key(|r| r.0);
+    if rounds.iter().all(|(_, r)| r.voters == 0) {
+        return None;
+    }
+    let room = lock(room);
+    let players = if room.everyone.is_empty() { &room.scores } else { &room.everyone };
+    Some(crate::poll_results::Results {
+        rounds: rounds.into_iter().map(|r| r.1).collect(),
+        players: players.iter().map(|s| (s.name.clone(), s.points)).collect(),
+    })
+}
+
+/// A show that is over: its last question is counted, then the server forgets the poll.
+struct Ending {
+    show: u64,
+    server: Arc<dyn Server>,
+    base: String,
+    live: Live,
+    runs: Vec<Run>,
+    room: Arc<Mutex<Room>>,
+}
+
+impl Ending {
+    fn first_try(&self) -> Ended {
+        let last = self.runs.iter().filter(|r| lock(&r.shared).live.is_some()).max_by_key(|r| lock(&r.shared).round);
+        if let Some(run) = last {
+            let _ = settle(&*self.server, &self.base, &self.live, &run.shared, &self.room);
+        }
+        let deleted = self.server.end(&self.base, &self.live).is_ok();
+        Ended { show: self.show, results: results_of(self.runs.iter(), &self.room), deleted, late: false }
     }
 }
 
@@ -178,6 +367,14 @@ pub struct LivePolls {
     /// The show's poll, and the server address it was made at.
     room: Arc<Mutex<Room>>,
     base: Option<String>,
+    /// Questions that ran on a slide which has since been asked again.
+    past: Vec<Run>,
+    /// How many shows have ended, what came of each, and how many are still being ended.
+    shows: u64,
+    ended: Arc<Mutex<Vec<Ended>>>,
+    ending: Arc<std::sync::atomic::AtomicUsize>,
+    /// The window to wake when a show has been ended.
+    ctx: Option<egui::Context>,
 }
 
 /// What Presenter View shows under the slide: the poll's bars, or the scores.
@@ -194,12 +391,22 @@ pub struct PanelRow {
     pub share: f32,
     /// The right answer, once voting has closed.
     pub right: bool,
+    /// A player, whose name the presenter can take off.
+    pub player: bool,
 }
 
 impl Drop for LivePolls {
     /// The app closing mid-show still ends the poll.
     fn drop(&mut self) {
         let _ = self.end_all();
+        // Give the server a moment to hear it. After that it forgets the poll by itself.
+        for _ in 0..40 {
+            if self.ending.load(std::sync::atomic::Ordering::Acquire) == 0 {
+                break;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 }
 
@@ -209,14 +416,72 @@ impl Default for LivePolls {
         let server: Option<Arc<dyn Server>> = Some(Arc::new(deckcraft_polls::live::Http));
         #[cfg(target_arch = "wasm32")]
         let server: Option<Arc<dyn Server>> = None;
-        LivePolls { server, manual: false, runs: HashMap::new(), problems: HashMap::new(), room: Arc::default(), base: None }
+        LivePolls::new(server, false)
     }
 }
 
 impl LivePolls {
+    fn new(server: Option<Arc<dyn Server>>, manual: bool) -> Self {
+        LivePolls {
+            server,
+            manual,
+            runs: HashMap::new(),
+            problems: HashMap::new(),
+            room: Arc::default(),
+            base: None,
+            past: Vec::new(),
+            shows: 0,
+            ended: Arc::default(),
+            ending: Arc::default(),
+            ctx: None,
+        }
+    }
+
+    /// What has come of the shows that ended, once each.
+    pub fn take_ended(&mut self) -> Vec<Ended> {
+        std::mem::take(&mut *lock(&self.ended))
+    }
+
+    /// Something the presenter should know, such as the server having restarted.
+    pub fn notice(&self) -> Option<String> {
+        lock(&self.room).notice.clone()
+    }
+
+    pub fn dismiss_notice(&mut self) {
+        lock(&self.room).notice = None;
+    }
+
+    /// Takes `name` off the scoreboard, here at once and on the server.
+    pub fn unname(&mut self, name: &str) {
+        let live = {
+            let mut r = lock(&self.room);
+            let r = &mut *r;
+            for list in [&mut r.scores, &mut r.everyone, &mut r.carried] {
+                list.retain(|s| s.name != name);
+            }
+            r.players = r.players.saturating_sub(1);
+            r.live.clone()
+        };
+        let (Some(live), Some(base), Some(server)) = (live, self.base.clone(), self.server.clone()) else { return };
+        let (room, name) = (self.room.clone(), name.to_owned());
+        let work = move || {
+            if server.unname(&base, &live, &name).is_err() {
+                lock(&room).notice = Some(format!("“{name}” could not be taken off the polls server. Try again when the scores show it."));
+            }
+        };
+        if self.manual {
+            work();
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = std::thread::Builder::new().name("live-poll-name".into()).spawn(work);
+        }
+    }
+
     /// Polls against `server`, stepped by hand: for tests.
     pub fn manual(server: Arc<dyn Server>) -> Self {
-        LivePolls { server: Some(server), manual: true, runs: HashMap::new(), problems: HashMap::new(), room: Arc::default(), base: None }
+        LivePolls::new(Some(server), true)
     }
 
     /// One round of every running poll's work (manual mode).
@@ -254,12 +519,12 @@ impl LivePolls {
         }
         let run = self.runs.get(&slide)?;
         let s = lock(&run.shared);
-        let tally = s.tally.clone().unwrap_or_default();
+        let tally = s.best().cloned().unwrap_or_default();
         Some(View {
             code: s.live.as_ref().map(|l| l.code.clone()),
             counts: tally.counts,
             voters: tally.voters,
-            open: s.live.is_some() && !s.closed,
+            open: s.live.is_some() && !s.closed && !s.retired,
             error: s.error.as_ref().map(Error::message),
         })
     }
@@ -280,6 +545,7 @@ impl LivePolls {
         }
         let Some(poll) = poll_of(slide) else { return false };
         let id = slide.id;
+        self.ctx = Some(ctx.clone());
         self.problems.remove(&id);
         // One question at a time is put to the server: V waits while another slide's is starting.
         let starting = |run: &Run| {
@@ -304,8 +570,13 @@ impl LivePolls {
                 return true;
             }
             // It never started, or a later question took over: V asks it (again) as a new round.
+            // What it came to before stays in the results.
+            let ran = s.live.is_some();
             drop(s);
-            self.runs.remove(&id);
+            if let Some(run) = self.runs.remove(&id).filter(|_| ran) {
+                lock(&run.shared).retired = true;
+                self.past.push(run);
+            }
         }
         let spec = Spec { question: poll.question, options: poll.options, correct: poll.correct };
         if let Some(why) = spec.problem() {
@@ -324,12 +595,14 @@ impl LivePolls {
             self.problems.insert(id, "Live polls run in the Gradespace Slides app, not in a browser.".to_owned());
             return true;
         };
-        // This question takes over from any other slide's.
+        // This question takes over from any other slide's, which is counted before it goes in.
         for run in self.runs.values() {
             let mut s = lock(&run.shared);
             s.retired = true;
-            s.closed = s.live.is_some();
         }
+        let last = self.runs.values().chain(&self.past).filter(|r| lock(&r.shared).live.is_some()).max_by_key(|r| lock(&r.shared).round);
+        lock(&self.room).unfinished = last.map(|r| r.shared.clone());
+        lock(&self.room).notice = None;
         {
             let mut r = lock(&self.room);
             if r.live.is_none() {
@@ -364,7 +637,17 @@ impl LivePolls {
         Some(match (&view.code, &view.error) {
             (None, Some(why)) => format!("Poll: {why}"),
             (None, None) => "Poll: starting…".to_owned(),
-            (Some(code), _) if view.open => format!("Poll open, code {code}: {}. V closes voting", answers(view.voters)),
+            (Some(_), Some(_)) if view.open => {
+                format!("No connection to the polls server. {} so far, all safe. Trying again", answers(view.voters))
+            }
+            (Some(code), None) if view.open => {
+                let from = match lock(&self.room).present {
+                    Some(1) => " from 1 phone".to_owned(),
+                    Some(n) if n > 0 => format!(" from {n} phones"),
+                    _ => String::new(),
+                };
+                format!("Poll open, code {code}: {}{from}. V closes voting", answers(view.voters))
+            }
             (Some(_), _) => format!("Poll closed: {}", answers(view.voters)),
         })
     }
@@ -372,56 +655,33 @@ impl LivePolls {
     /// What the show's polls came to, as last counted: each question that ran, in the order it
     /// ran, and a quiz's players. `None` when no poll ran or nobody answered.
     pub fn results(&self) -> Option<crate::poll_results::Results> {
-        let mut rounds: Vec<(u32, crate::poll_results::Round)> = self
-            .runs
-            .values()
-            .filter_map(|run| {
-                let s = lock(&run.shared);
-                let t = s.tally.as_ref()?;
-                s.live.as_ref()?;
-                Some((
-                    s.round,
-                    crate::poll_results::Round {
-                        question: run.spec.question.clone(),
-                        options: run.spec.options.clone(),
-                        counts: t.counts.clone(),
-                        correct: run.spec.correct,
-                        voters: t.voters,
-                    },
-                ))
-            })
-            .collect();
-        rounds.sort_by_key(|r| r.0);
-        if rounds.iter().all(|(_, r)| r.voters == 0) {
-            return None;
-        }
-        let room = lock(&self.room);
-        let players = if room.everyone.is_empty() { &room.scores } else { &room.everyone };
-        Some(crate::poll_results::Results {
-            rounds: rounds.into_iter().map(|r| r.1).collect(),
-            players: players.iter().map(|s| (s.name.clone(), s.points)).collect(),
-        })
+        results_of(self.runs.values().chain(&self.past), &self.room)
     }
 
-    /// The show is over: its poll ends, and the server forgets it, its votes and its names.
-    /// Returns the results as last counted, for this computer to keep.
-    pub fn end_all(&mut self) -> Option<crate::poll_results::Results> {
+    /// The show is over: its last question is closed and counted, its poll ends, and the server
+    /// forgets it, its votes and its names. Returns the show's number and the results as last
+    /// counted (`None` when nobody had answered yet), for this computer to keep at once; [`LivePolls::take_ended`] has the final ones.
+    pub fn end_all(&mut self) -> Option<(u64, Option<crate::poll_results::Results>)> {
         let results = self.results();
         for run in self.runs.values() {
             lock(&run.shared).end = true;
         }
-        self.runs.clear();
         self.problems.clear();
-        let live = std::mem::take(&mut *lock(&self.room)).live;
-        if let (Some(live), Some(base), Some(server)) = (live, self.base.take(), self.server.clone()) {
-            if self.manual {
-                let _ = server.end(&base, &live);
-            } else {
-                end_later(server, base, live);
-            }
+        let runs: Vec<Run> = self.runs.drain().map(|(_, run)| run).chain(self.past.drain(..)).collect();
+        let room = std::mem::take(&mut self.room);
+        let base = self.base.take();
+        let live = lock(&room).live.clone();
+        self.shows += 1;
+        let show = self.shows;
+        let (Some(live), Some(base), Some(server)) = (live, base, self.server.clone()) else { return None };
+        let ending = Ending { show, server, base, live, runs, room };
+        if self.manual {
+            let ended = ending.first_try();
+            lock(&self.ended).push(ended);
+        } else {
+            end_later(ending, self.ended.clone(), self.ending.clone(), self.ctx.clone());
         }
-        self.base = None;
-        results
+        Some((show, results))
     }
 
     /// What Presenter View shows under slide `index`: the poll's bars as the audience sees
@@ -436,6 +696,7 @@ impl LivePolls {
                 figure: points.to_string(),
                 share: *points as f32 / top,
                 right: false,
+                player: true,
             });
             return Some(Panel { rows: rows.collect() });
         }
@@ -443,20 +704,22 @@ impl LivePolls {
         let run = self.runs.get(&slide.id)?;
         let s = lock(&run.shared);
         s.live.as_ref()?;
-        let tally = s.tally.clone().unwrap_or_default();
+        let tally = s.best().cloned().unwrap_or_default();
         let shares = tally.shares();
         let rows = run.spec.options.iter().enumerate().map(|(i, option)| PanelRow {
             label: option.clone(),
             figure: tally.counts.get(i).copied().unwrap_or(0).to_string(),
             share: shares.get(i).copied().unwrap_or(0.0),
             right: s.closed && poll.correct == Some(i),
+            player: false,
         });
         Some(Panel { rows: rows.collect() })
     }
 
     /// Draws slide `index`'s poll over the slide at `srect`: a hint before it starts, then the
-    /// join panel and the bars.
-    pub fn paint(&mut self, painter: &Painter, srect: Rect, doc: &Presentation, index: usize) {
+    /// join panel and the bars. With `presenter` view open, trouble is told there and not to
+    /// the room.
+    pub fn paint(&mut self, painter: &Painter, srect: Rect, doc: &Presentation, index: usize, presenter: bool) {
         let Some(slide) = doc.slides.get(index) else { return };
         let k = srect.height() / 540.0;
         if is_scoreboard(slide) {
@@ -474,7 +737,7 @@ impl LivePolls {
         };
         let (live, tally, error, closed) = {
             let s = lock(&run.shared);
-            (s.live.clone(), s.tally.clone(), s.error.clone(), s.closed)
+            (s.live.clone(), s.best().cloned(), s.error.clone(), s.closed || s.retired)
         };
         let Some(live) = live else {
             match error {
@@ -483,8 +746,8 @@ impl LivePolls {
             }
             return;
         };
-        if run.squares.is_none() {
-            run.squares = qr(&join_address(&run.base, &live.code));
+        if run.squares.as_ref().is_none_or(|(code, _)| *code != live.code) {
+            run.squares = qr(&join_address(&run.base, &live.code)).map(|squares| (live.code.clone(), squares));
         }
         let tally = tally.unwrap_or_default();
         let panel = panel_rect(doc, slide, srect, "Gradespace poll");
@@ -494,9 +757,9 @@ impl LivePolls {
         let join_w = if closed { 0.0 } else { (inner.width() * 0.34).min(inner.height()) };
         let bars = Rect::from_min_max(inner.min, pos2(inner.max.x - join_w - if closed { 0.0 } else { 20.0 * k }, inner.max.y));
         let status = match (&error, closed) {
-            (Some(e), _) => (e.message(), WARN),
-            (None, false) => (format!("Voting is open: {} so far. Press V to close it.", answers(tally.voters)), DIM),
-            (None, true) => (format!("Voting has closed: {}.", answers(tally.voters)), DIM),
+            (Some(_), false) if !presenter => (format!("{} so far. The connection has dropped; trying again.", answers(tally.voters)), WARN),
+            (_, false) => (format!("Voting is open: {} so far. Press V to close it.", answers(tally.voters)), DIM),
+            (_, true) => (format!("Voting has closed: {}.", answers(tally.voters)), DIM),
         };
         let head = line(painter, &status.0, 13.0 * k, status.1, bars.width());
         painter.galley(bars.min, head.clone(), status.1);
@@ -542,7 +805,7 @@ impl LivePolls {
                 y += g.size().y + 3.0 * k;
             }
             y += 6.0 * k;
-            if let Some(squares) = &run.squares {
+            if let Some((_, squares)) = &run.squares {
                 let side = (col.max.y - y).min(col.width());
                 if side > 40.0 {
                     paint_qr(painter, Rect::from_min_size(pos2(col.center().x - side / 2.0, y), vec2(side, side)), squares);
@@ -689,12 +952,12 @@ fn spawn(server: Arc<dyn Server>, base: String, spec: Spec, shared: Arc<Mutex<Sh
         while step(&*server, &base, &spec, &shared, &room) {
             ctx.request_repaint();
             // Wait for the next count, or for the presenter to close voting or end the show.
-            // Once voting has closed the count cannot change, so only the end is waited for.
+            // A request that failed is not made again before its time.
             let started = std::time::Instant::now();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 let s = lock(&shared);
-                if s.end || s.retired || (s.close && !s.closed) || (!s.closed && started.elapsed() >= EVERY) {
+                if s.end || s.retired || (s.close && !s.closed && s.error.is_none()) || started.elapsed() >= EVERY {
                     break;
                 }
             }
@@ -710,14 +973,44 @@ fn spawn(server: Arc<dyn Server>, base: String, spec: Spec, shared: Arc<Mutex<Sh
 #[cfg(target_arch = "wasm32")]
 fn spawn(_: Arc<dyn Server>, _: String, _: Spec, _: Arc<Mutex<Shared>>, _: Arc<Mutex<Room>>, _: egui::Context) {}
 
-/// Tells the server the show is over, off the window's thread. If the message never arrives
-/// the server forgets the poll by itself within twelve hours.
+/// How often a poll that could not be deleted is tried again, and for how many times: two hours,
+/// by when the server has forgotten a poll nobody asks about.
 #[cfg(not(target_arch = "wasm32"))]
-fn end_later(server: Arc<dyn Server>, base: String, live: Live) {
-    let _ = std::thread::Builder::new().name("live-poll-end".into()).spawn(move || {
-        let _ = server.end(&base, &live);
-    });
+const DELETE_AGAIN: (std::time::Duration, usize) = (std::time::Duration::from_secs(20), 360);
+
+/// Ends a show's poll off the window's thread, and says what came of it in `ended`.
+#[cfg(not(target_arch = "wasm32"))]
+fn end_later(ending: Ending, ended: Arc<Mutex<Vec<Ended>>>, busy: Arc<std::sync::atomic::AtomicUsize>, ctx: Option<egui::Context>) {
+    use std::sync::atomic::Ordering;
+    let wake = move || {
+        if let Some(ctx) = &ctx {
+            ctx.request_repaint();
+        }
+    };
+    busy.fetch_add(1, Ordering::AcqRel);
+    let done = busy.clone();
+    let work = move || {
+        let first = ending.first_try();
+        let deleted = first.deleted;
+        lock(&ended).push(first);
+        done.fetch_sub(1, Ordering::AcqRel);
+        wake();
+        if deleted {
+            return;
+        }
+        for _ in 0..DELETE_AGAIN.1 {
+            std::thread::sleep(DELETE_AGAIN.0);
+            if ending.server.end(&ending.base, &ending.live).is_ok() {
+                lock(&ended).push(Ended { show: ending.show, results: None, deleted: true, late: true });
+                wake();
+                return;
+            }
+        }
+    };
+    if std::thread::Builder::new().name("live-poll-end".into()).spawn(work).is_err() {
+        busy.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn end_later(_: Arc<dyn Server>, _: String, _: Live) {}
+fn end_later(_: Ending, _: Arc<Mutex<Vec<Ended>>>, _: Arc<std::sync::atomic::AtomicUsize>, _: Option<egui::Context>) {}

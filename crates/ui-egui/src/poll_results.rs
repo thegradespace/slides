@@ -124,14 +124,39 @@ fn shown_title(path: Option<&Path>, title: &str) -> String {
     path.and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| title.to_string())
 }
 
-/// The show has ended: save its results on this computer (unless Options › Polls says not to)
-/// and say where they went, or why they could not be saved.
-pub fn keep(app: &mut SlideApp, results: &Results) {
-    if !app.session.prefs.save_poll_results {
-        return;
+/// The results file of a show that has just ended, until its final count is in it.
+pub struct Kept {
+    show: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    file: Option<Target>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Target {
+    path: PathBuf,
+    title: String,
+    when: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Target {
+    fn write(&self, results: &Results) -> std::io::Result<()> {
+        self.path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+        std::fs::write(&self.path, csv(results, &self.title, &self.when))
     }
+}
+
+/// The show has ended: save its results as last counted on this computer at once (unless
+/// Options › Polls says not to). [`follow`] puts the final count in and says where they are.
+pub fn keep(app: &mut SlideApp, show: u64, results: Option<&Results>) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = (app, show, results);
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if !app.session.prefs.save_poll_results {
+            app.poll_results.push(Kept { show, file: None });
+            return;
+        }
         let Some(now) = DateTime::now_local() else { return };
         let (path, title) = match app.session.active() {
             Some(d) => (d.path.clone(), shown_title(d.path.as_deref().map(Path::new), &d.title)),
@@ -141,21 +166,57 @@ pub fn keep(app: &mut SlideApp, results: &Results) {
             app.notify("The poll results could not be saved: this computer has no Documents folder.");
             return;
         };
-        let Some(target) = file_path(path.as_deref().map(Path::new), &title, &fallback, now, |p| p.exists()) else {
+        let Some(path) = file_path(path.as_deref().map(Path::new), &title, &fallback, now, |p| p.exists()) else {
             app.notify("The poll results could not be saved: there are too many results files with this name.");
             return;
         };
         let when = format!("{:04}-{:02}-{:02} {:02}:{:02}", now.year, now.month, now.day, now.hour, now.minute);
-        let saved = target.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&target, csv(results, &title, &when)));
-        let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let folder = target.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match saved {
-            Ok(()) => app.notify(format!("Poll results saved as “{name}” in {folder}. They are no longer on the polls server.")),
-            Err(e) => app.notify(format!("The poll results could not be saved in {folder} ({}). They are no longer on the polls server.", plain(&e))),
+        let target = Target { path, title, when };
+        // A failure here is told once the final count is known: it is tried again then.
+        if let Some(results) = results {
+            let _ = target.write(results);
+        }
+        app.poll_results.push(Kept { show, file: Some(target) });
+    }
+}
+
+/// Each frame: when a show's polls have ended on the server, the final count goes into the file
+/// and the presenter is told where it is and whether the server has deleted its copy.
+pub fn follow(app: &mut SlideApp) {
+    for ended in app.polls.take_ended() {
+        let Some(at) = app.poll_results.iter().position(|k| k.show == ended.show) else { continue };
+        if ended.late {
+            app.poll_results.remove(at);
+            app.notify("The polls server has now deleted the names and answers from your last show.");
+            continue;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let server = if ended.deleted {
+                "The polls server has deleted its copy."
+            } else {
+                "The connection dropped, so names and answers are still on the polls server. Slides keeps trying to delete them while it is open, and the server drops them by itself within 12 hours at most."
+            };
+            let kept = &app.poll_results[at];
+            let said = match (&kept.file, &ended.results) {
+                (Some(file), Some(results)) => {
+                    let name = file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let folder = file.path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    Some(match file.write(results) {
+                        Ok(()) => format!("Poll results saved as “{name}” in {folder}. {server}"),
+                        Err(e) => format!("The poll results could not be saved in {folder} ({}). {server}", plain(&e)),
+                    })
+                }
+                _ => (!ended.deleted).then(|| server.to_owned()),
+            };
+            if let Some(said) = said {
+                app.notify(said);
+            }
+        }
+        if ended.deleted {
+            app.poll_results.remove(at);
         }
     }
-    #[cfg(target_arch = "wasm32")]
-    let _ = results;
 }
 
 /// Why a file could not be written, in plain words.

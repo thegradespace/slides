@@ -80,6 +80,9 @@ pub struct Tally {
     pub revealed: bool,
     pub counts: Vec<usize>,
     pub voters: usize,
+    /// How many phones are in the room now, when the server says.
+    #[serde(default)]
+    pub present: Option<usize>,
     /// Which round the counts are for, from 1 (0 from a server too old to say).
     #[serde(default)]
     pub round: u32,
@@ -116,6 +119,10 @@ pub enum Error {
     BadAddress(String),
     /// The server could not be reached.
     Network,
+    /// The server has no such poll: it started again and has forgotten it.
+    Gone,
+    /// The show has already been ended on the server.
+    Ended,
     /// The server said no, in its own words.
     Refused(String),
     /// The server's answer could not be read.
@@ -129,6 +136,8 @@ impl Error {
             Error::NoServer => "Live polls need a polls server. Set its address in Options > Polls.".to_owned(),
             Error::BadAddress(why) => format!("The polls server address can't be used: {why}."),
             Error::Network => "The polls server could not be reached. Check the internet connection.".to_owned(),
+            Error::Gone => "The polls server has lost this poll.".to_owned(),
+            Error::Ended => "This show's poll has ended.".to_owned(),
             Error::Refused(why) => format!("The polls server refused: {why}."),
             Error::BadReply => "The polls server's answer could not be read.".to_owned(),
         }
@@ -144,6 +153,12 @@ pub trait Server: Send + Sync {
     fn tally(&self, base: &str, poll: &Live) -> Result<Tally, Error>;
     /// Stops voting; `reveal` also shows a quiz's right answer on the phones.
     fn close(&self, base: &str, poll: &Live, reveal: bool) -> Result<(), Error>;
+    /// Puts a poll the server has lost back, with `spec` as its question numbered `round` and
+    /// `carry` as the points so far. It keeps its code when the server can give it back; the
+    /// poll returned says which code it has now.
+    fn resume(&self, base: &str, poll: &Live, spec: &Spec, names: bool, round: u32, carry: &[Score]) -> Result<Live, Error>;
+    /// Takes a player's name off the scoreboard.
+    fn unname(&self, base: &str, poll: &Live, name: &str) -> Result<(), Error>;
     /// Ends the poll: the server forgets it and its votes.
     fn end(&self, base: &str, poll: &Live) -> Result<(), Error>;
 }

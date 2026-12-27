@@ -85,6 +85,8 @@ fn a_refusal_carries_the_servers_reason_and_anything_else_is_a_bad_reply() {
     assert_eq!(reply(200, json!({"code": "ABC234"})), Ok(json!({"code": "ABC234"})));
     assert_eq!(reply(409, json!({"error": "voting has closed"})), Err(Error::Refused("voting has closed".into())));
     assert_eq!(reply(502, serde_json::Value::Null), Err(Error::BadReply), "something else answered at that address");
+    assert_eq!(reply(404, json!({"error": "no poll has that code"})), Err(Error::Gone));
+    assert_eq!(reply(410, json!({"error": "this poll has ended", "kind": "ended"})), Err(Error::Ended));
     let Err(Error::Refused(why)) = reply(400, json!({"error": "x".repeat(5000)})) else { panic!() };
     assert_eq!(why.len(), 120, "a long reason is cut");
 }
@@ -101,12 +103,17 @@ fn a_poll_runs_against_a_real_server() {
     let spec = Spec { correct: Some(0), ..spec(&["Abrasion", "Deposition", "Transport"]) };
     let live = Http.create(&base, &spec, true).unwrap();
     assert_eq!(live.code.len(), 6);
-    assert_eq!(Http.tally(&base, &live).unwrap(), Tally { open: true, counts: vec![0, 0, 0], round: 1, ..Tally::default() });
+    assert_eq!(Http.tally(&base, &live).unwrap(), Tally { open: true, counts: vec![0, 0, 0], round: 1, present: Some(0), ..Tally::default() });
     // Three phones answer; one changes its mind.
     let phone = |voter: &str, option: usize| {
+        let named = crate::live::agent()
+            .post(format!("{base}/api/polls/{}/name", live.code))
+            .send_json(json!({"voter": voter, "name": voter[5..8].to_uppercase()}))
+            .map(|r| r.status().as_u16());
+        assert_eq!(named.ok(), Some(200), "name for {voter}");
         let status = crate::live::agent()
             .post(format!("{base}/api/polls/{}/vote", live.code))
-            .send_json(json!({"voter": voter, "option": option, "name": voter[5..8].to_uppercase()}))
+            .send_json(json!({"voter": voter, "option": option}))
             .map(|r| r.status().as_u16());
         assert_eq!(status.ok(), Some(200), "vote by {voter}");
     };
@@ -137,5 +144,30 @@ fn a_poll_runs_against_a_real_server() {
     assert_eq!(board(&tally), vec![("AAA".to_owned(), 1), ("BBB".to_owned(), 1), ("CCC".to_owned(), 1)]);
     assert_eq!(tally.everyone, tally.scores, "every player comes back too, for the results this computer keeps");
     Http.end(&base, &live).unwrap();
-    assert!(matches!(Http.tally(&base, &live), Err(Error::Refused(_))), "the server has forgotten the poll");
+    assert_eq!(Http.tally(&base, &live), Err(Error::Ended), "the server has forgotten the poll");
+}
+
+/// After a restart the server knows nothing; this computer puts the poll back under its code.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore]
+fn a_lost_poll_is_put_back_on_a_real_server() {
+    use crate::live::Http;
+    let Ok(url) = std::env::var("GS_POLLS_URL") else { return };
+    let base = base_address(&url).unwrap();
+    let spec = Spec { correct: Some(0), ..spec(&["Abrasion", "Deposition"]) };
+    // Taken from a poll that ended, with its last sign changed, so that no server knows it.
+    let made = Http.create(&base, &spec, true).unwrap();
+    let last = if made.code.ends_with('A') { 'B' } else { 'A' };
+    let lost = Live { code: format!("{}{last}", &made.code[..5]), token: made.token.clone() };
+    assert_eq!(Http.tally(&base, &lost), Err(Error::Gone));
+    let carry = [Score { name: "Ada".into(), points: 3 }];
+    let back = Http.resume(&base, &lost, &spec, true, 4, &carry).unwrap();
+    assert_eq!(back, lost, "the same code, so nobody has to join again");
+    let tally = Http.tally(&base, &back).unwrap();
+    assert_eq!((tally.round, tally.open, tally.counts), (4, true, vec![0, 0]));
+    Http.unname(&base, &back, "Ada").unwrap();
+    Http.end(&base, &back).unwrap();
+    assert_eq!(Http.tally(&base, &back), Err(Error::Ended));
+    Http.end(&base, &made).unwrap();
 }

@@ -256,6 +256,8 @@ pub struct SlideApp {
     pub show: Option<show::Show>,
     /// The live polls started in the current show.
     pub polls: live_poll::LivePolls,
+    /// The results files of shows that have ended, until their final counts are in.
+    pub(crate) poll_results: Vec<poll_results::Kept>,
     /// Where to put the main window back once a show that moved it has left full screen, and
     /// the wait for the system to finish that.
     pub(crate) window_back: Option<(egui::Pos2, show::LeavingFullScreen)>,

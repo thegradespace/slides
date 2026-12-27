@@ -54,6 +54,7 @@ impl SlideApp {
             dialog: None,
             assistant: Default::default(),
             polls: Default::default(),
+            poll_results: Vec::new(),
             thesaurus_query: String::new(),
             show: None,
             window_back: None,
@@ -362,6 +363,7 @@ impl SlideApp {
             }
         });
         self.finish_document(&ctx, document_before);
+        crate::poll_results::follow(self);
         toast::note_missing_fonts(self);
         toast::show(self, &ctx);
         dialogs::show(self, &ctx);
