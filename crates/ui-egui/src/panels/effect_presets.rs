@@ -11,7 +11,7 @@ const SHADOWS: [(&str, &str); 6] = [
     ("none", "No shadow"),
     ("outer", "Outer shadow"),
     ("bottom", "Bottom shadow"),
-    ("center", "Centered shadow"),
+    ("center", "Centred shadow"),
     ("inner", "Inner shadow"),
     ("perspective", "Perspective shadow"),
 ];

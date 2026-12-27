@@ -266,7 +266,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
                 ("Underline", "format.underline"),
                 ("-", ""),
                 ("Align Left", "format.alignLeft"),
-                ("Center", "format.alignCenter"),
+                ("Centre", "format.alignCenter"),
                 ("Align Right", "format.alignRight"),
                 ("Justify", "format.justify"),
                 ("-", ""),

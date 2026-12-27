@@ -195,7 +195,7 @@ fn preferences_choose_the_units_and_cancel_puts_them_back() {
     h.run_steps(3);
     h.get_by_label("Inches").click();
     h.run_steps(2);
-    h.get_by_label("Centimeters").click();
+    h.get_by_label("Centimetres").click();
     h.run_steps(2);
     assert_eq!(h.state().session.prefs.units, Unit::Centimeters);
     h.query_all_by_role_and_label(Role::Button, "Cancel").next().unwrap().click_accesskit();
@@ -240,7 +240,7 @@ fn the_format_pane_scales_and_positions_from_the_centre() {
     // From Center: the fields read the middle of the box, and typing moves the middle.
     h.get_by_role_and_label(Role::ComboBox, "From").click();
     h.run_steps(2);
-    h.get_by_label("Center").click();
+    h.get_by_label("Centre").click();
     h.run_steps(3);
     // Box is now (72, 36, 72, 108): its centre is (108, 90) pt = (1.5", 1.25").
     let shown = text_values(&h);

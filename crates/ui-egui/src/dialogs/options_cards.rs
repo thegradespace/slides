@@ -433,7 +433,7 @@ fn show_row(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, row: &Row) {
         }
         Control::Units => {
             let units = &mut app.session.prefs.units;
-            let options = [(deckcraft_geom::Unit::Centimeters, "Centimeters"), (deckcraft_geom::Unit::Inches, "Inches")];
+            let options = [(deckcraft_geom::Unit::Centimeters, "Centimetres"), (deckcraft_geom::Unit::Inches, "Inches")];
             if let Some(unit) = pills(&mut c, &t, &options, *units) {
                 *units = unit;
             }

@@ -654,6 +654,56 @@ fn by_files() -> &'static Mutex<HashMap<PathBuf, Arc<Dictionary>>> {
     M.get_or_init(Default::default)
 }
 
+/// The English dictionaries that come with the app (SCOWL; see `dictionaries/*/LICENCE-SCOWL.txt`):
+/// the locale, its affix file and its words.
+#[cfg(not(target_arch = "wasm32"))]
+const BUILT_IN: [(&str, &[u8], &[u8]); 4] = [
+    ("en-gb", include_bytes!("../dictionaries/en-gb/spelling.aff"), include_bytes!("../dictionaries/en-gb/spelling.dic")),
+    ("en-us", include_bytes!("../dictionaries/en-us/spelling.aff"), include_bytes!("../dictionaries/en-us/spelling.dic")),
+    ("en-au", include_bytes!("../dictionaries/en-au/spelling.aff"), include_bytes!("../dictionaries/en-au/spelling.dic")),
+    ("en-ca", include_bytes!("../dictionaries/en-ca/spelling.aff"), include_bytes!("../dictionaries/en-ca/spelling.dic")),
+];
+
+/// The locale of the built-in dictionary for `lang`: its own, British for the rest of the
+/// English-speaking world, and American for plain `en`.
+fn built_in_locale(lang: &str) -> Option<&'static str> {
+    let l = lang.replace('_', "-").to_ascii_lowercase();
+    Some(match l.as_str() {
+        "en" | "en-us" | "en-ph" | "en-pr" => "en-us",
+        "en-au" => "en-au",
+        "en-ca" => "en-ca",
+        _ if l.starts_with("en-") => "en-gb",
+        _ => return None,
+    })
+}
+
+/// Whether the app brings its own dictionary for `lang`.
+pub fn has_built_in(lang: &str) -> bool {
+    cfg!(not(target_arch = "wasm32")) && built_in_locale(lang).is_some()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn built_in(lang: &str) -> Option<Arc<Dictionary>> {
+    static PARSED: OnceLock<Mutex<HashMap<&'static str, Arc<Dictionary>>>> = OnceLock::new();
+    let locale = built_in_locale(lang)?;
+    let (_, aff, dic) = BUILT_IN.iter().find(|b| b.0 == locale)?;
+    let mut parsed = PARSED.get_or_init(Default::default).lock().ok()?;
+    Some(parsed.entry(locale).or_insert_with(|| Arc::new(Dictionary::parse(aff, dic))).clone())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn built_in(_: &str) -> Option<Arc<Dictionary>> {
+    None
+}
+
+/// The dictionary files someone installed that `lang` is checked with. One for exactly this locale
+/// wins over the built-in dictionary, which is better than another country's file.
+pub fn installed(lang: &str) -> Option<(PathBuf, PathBuf)> {
+    let own = find_in(&search_dirs(), lang)?;
+    let exact = own.0.file_stem().is_some_and(|s| s.to_string_lossy().replace('_', "-").eq_ignore_ascii_case(lang));
+    (exact || !has_built_in(lang)).then_some(own)
+}
+
 /// The dictionary for `lang` (a BCP-47 tag such as `en-US`), loaded once per process.
 pub fn dictionary(lang: &str) -> Option<Arc<Dictionary>> {
     let cache = cache();
@@ -663,20 +713,23 @@ pub fn dictionary(lang: &str) -> Option<Arc<Dictionary>> {
     {
         return d.clone();
     }
-    let loaded = find_in(&search_dirs(), lang).and_then(|(a, d)| {
-        // Tags that resolve to the same files share one parsed dictionary.
-        if let Ok(m) = by_files().lock()
-            && let Some(dict) = m.get(&a)
-        {
-            return Some(dict.clone());
-        }
-        let (bytes_a, bytes_d) = (std::fs::read(&a).ok()?, std::fs::read(d).ok()?);
-        let dict = Arc::new(Dictionary::parse(&bytes_a, &bytes_d));
-        // A concurrent loader of the same files may have inserted first: share its copy.
-        if let Ok(mut m) = by_files().lock() {
-            return Some(m.entry(a).or_insert(dict).clone());
-        }
-        Some(dict)
+    let own = installed(lang);
+    let loaded = if own.is_none() { built_in(lang) } else { None }.or_else(|| {
+        own.and_then(|(a, d)| {
+            // Tags that resolve to the same files share one parsed dictionary.
+            if let Ok(m) = by_files().lock()
+                && let Some(dict) = m.get(&a)
+            {
+                return Some(dict.clone());
+            }
+            let (bytes_a, bytes_d) = (std::fs::read(&a).ok()?, std::fs::read(d).ok()?);
+            let dict = Arc::new(Dictionary::parse(&bytes_a, &bytes_d));
+            // A concurrent loader of the same files may have inserted first: share its copy.
+            if let Ok(mut m) = by_files().lock() {
+                return Some(m.entry(a).or_insert(dict).clone());
+            }
+            Some(dict)
+        })
     });
     if let Ok(mut c) = cache.lock()
         && c.len() < MAX_CACHED_LANGS
@@ -922,6 +975,21 @@ pub fn install(lang: &str, d: Dictionary) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn english_comes_with_the_app_and_knows_british_from_american() {
+        let (gb, us) = (built_in("en-GB").unwrap(), built_in("en-US").unwrap());
+        for word in ["definately", "recieve", "commitee", "govermental", "reprot", "houze"] {
+            assert!(!gb.check(word) && !us.check(word), "{word}");
+        }
+        for word in ["The", "report", "walking", "children's", "isn’t", "don't", "London", "reached", "teachers", "elected"] {
+            assert!(gb.check(word) && us.check(word), "{word}");
+        }
+        assert!(gb.check("colour") && !gb.check("color") && gb.check("organise"));
+        assert!(us.check("color") && !us.check("colour") && us.check("organize"));
+        assert!(gb.suggest("commitee", 5).contains(&"committee".to_owned()), "{:?}", gb.suggest("commitee", 5));
+        assert!(Arc::ptr_eq(&built_in("en-IE").unwrap(), &gb) && built_in("fr-FR").is_none());
+    }
 
     // A contributor-original miniature dictionary in Hunspell format.
     pub(crate) const AFF: &str = "SET UTF-8\nTRY esianrtolcdugmphbyfvkwzxjq\nFORBIDDENWORD !\nNEEDAFFIX ?\nKEEPCASE K\n\

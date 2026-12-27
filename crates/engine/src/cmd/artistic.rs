@@ -15,7 +15,7 @@ use crate::{Result, Session};
 /// The effects offered: `a14` element name and label.
 pub const EFFECTS: &[(&str, &str)] = &[
     ("artisticBlur", "Blur"),
-    ("artisticPencilGrayscale", "Pencil Grayscale"),
+    ("artisticPencilGrayscale", "Pencil Greyscale"),
     ("artisticLineDrawing", "Line Drawing"),
     ("artisticFilmGrain", "Film Grain"),
     ("artisticCutout", "Cutout"),
@@ -187,6 +187,7 @@ fn artistic_effect(s: &mut Session, p: &Value) -> Result<Value> {
                 match (m, &effect2) {
                     (Some(m), Some(e)) => {
                         fill.media = m;
+                        fill.svg = None;
                         fill.artistic = Some(Artistic { effect: e.clone(), original });
                     }
                     _ => {

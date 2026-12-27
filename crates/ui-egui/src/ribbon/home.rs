@@ -241,16 +241,16 @@ fn font_group(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
                     }
                 });
                 let sc = scheme(app);
-                let (m, a) = color_split(ui, Icon::Highlight, "Text Highlight Color", Color32::from_rgb(255, 230, 0), en);
+                let (m, a) = color_split(ui, Icon::Highlight, "Text Highlight Colour", Color32::from_rgb(255, 230, 0), en);
                 if m.clicked() {
                     run(app, "format.highlight", json!({"color": "#FFFF00"}));
                 }
                 widgets::color_popup(&a).show(|ui| {
-                    if let Some(c) = widgets::color_grid(ui, &sc, Some("No Color")) {
+                    if let Some(c) = widgets::color_grid(ui, &sc, Some("No Colour")) {
                         run(app, "format.highlight", json!({"color": c.map(|c| serde_json::to_value(cref_param(&c)).unwrap_or_default())}));
                     }
                 });
-                let (m, a) = color_split(ui, Icon::FontColor, "Font Color", Color32::from_rgb(0xD8, 0x3F, 0x3F), en);
+                let (m, a) = color_split(ui, Icon::FontColor, "Font Colour", Color32::from_rgb(0xD8, 0x3F, 0x3F), en);
                 if m.clicked() {
                     run(app, "format.color", json!({"color": "#C00000"}));
                 }
@@ -360,7 +360,7 @@ fn paragraph_group(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 let al = st.get("align").and_then(Value::as_str).unwrap_or("");
                 toggle(app, ui, Icon::AlignLeft, "Align Left", "format.alignLeft", al == "l");
-                toggle(app, ui, Icon::AlignCenter, "Center", "format.alignCenter", al == "ctr");
+                toggle(app, ui, Icon::AlignCenter, "Centre", "format.alignCenter", al == "ctr");
                 toggle(app, ui, Icon::AlignRight, "Align Right", "format.alignRight", al == "r");
                 toggle(app, ui, Icon::Justify, "Justify", "format.justify", al == "just");
                 let r = icon_toggle(ui, Icon::TextDirection, "Text Direction", en, false);

@@ -130,7 +130,6 @@ pub(super) fn chart_data(s: &mut Session, p: &Value) -> Result<Value> {
                 })
                 .collect();
         }
-        c.raw = None;
         Ok(())
     })
 }
@@ -160,11 +159,9 @@ fn apply_subtotals_and_bars(c: &mut deckcraft_model::chart::Chart, p: &Value, su
     }
     if let Some(b) = p.get("upDownBars").and_then(Value::as_bool) {
         c.up_down_bars = b;
-        c.raw = None;
     }
     if let Some(q) = p.get("quartiles").and_then(Value::as_str) {
         c.inclusive_quartiles = q.eq_ignore_ascii_case("inclusive");
-        c.raw = None;
     }
 }
 
@@ -194,9 +191,6 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         }
         apply_bin_options(c, bin_count, bin_size);
         apply_subtotals_and_bars(c, p, subtotals.as_deref());
-        if bin_count.is_some() || bin_size.is_some() || subtotals.is_some() {
-            c.raw = None;
-        }
         if let Some(t) = p.get("title") {
             c.title = t.as_str().map(String::from);
         }
@@ -216,7 +210,6 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(v) = str_param(p, "palette") {
             c.palette = v.to_string();
         }
-        c.raw = None;
         Ok(())
     })
 }

@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod cfb;
+mod chart_out;
 mod convert;
 mod xml;
 

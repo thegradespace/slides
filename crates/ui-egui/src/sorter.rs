@@ -209,11 +209,13 @@ fn place_slides(app: &mut SlideApp, ui: &mut Ui, g: &Grid<'_>, budget: &mut u32,
                 // Only cells in view (plus a little margin) ask for a thumbnail, so a deck bigger
                 // than the thumbnail cache does not evict its own thumbnails forever (#969).
                 let near = ui.clip_rect().expand2(vec2(0.0, 2.0 * cell.height())).intersects(cell);
+                let hidden = g.doc.slides.get(i).is_some_and(|s| s.hidden);
                 let tex =
                     if near { app.textures.thumb(ui.ctx(), g.doc, i, (img.width() * ppp).round() as u32, app.ui.grayscale, budget) } else { None };
                 match tex {
                     Some(tex) => {
-                        p.image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                        let tint = if hidden { Color32::from_white_alpha(140) } else { Color32::WHITE };
+                        p.image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
                     }
                     None => {
                         p.rect_filled(img, CornerRadius::ZERO, Color32::WHITE);
@@ -228,7 +230,11 @@ fn place_slides(app: &mut SlideApp, ui: &mut Ui, g: &Grid<'_>, budget: &mut u32,
                     Stroke::new(if selected { 3.0 } else { 1.0 }, if selected { t.accent } else { t.border }),
                     egui::StrokeKind::Outside,
                 );
-                p.text(pos2(img.min.x, img.max.y + 12.0), Align2::LEFT_CENTER, format!("{}", i + 1), theme::font(12.0), t.text_dim);
+                let number = p.text(pos2(img.min.x, img.max.y + 12.0), Align2::LEFT_CENTER, format!("{}", i + 1), theme::font(12.0), t.text_dim);
+                if hidden {
+                    let at = number.expand2(vec2(2.0, 0.0));
+                    p.line_segment([at.left_bottom(), at.right_top()], Stroke::new(1.0, t.text_dim));
+                }
                 if let Some(tr) = g.doc.slides.get(i).and_then(|s| s.transition.as_ref()).filter(|tr| tr.kind != "none") {
                     p.text(pos2(img.max.x, img.max.y + 12.0), Align2::RIGHT_CENTER, format!("★ {}", tr.kind), theme::font(10.5), t.text_faint);
                 }

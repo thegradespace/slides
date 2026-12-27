@@ -181,7 +181,7 @@ fn picture_adjust_from(a: cd_style::PictureAdjust) -> dm_style::PictureAdjust {
 fn picture_fill_to(p: &dm_style::PictureFill) -> cd_style::PictureFill {
     cd_style::PictureFill {
         media: media_id_to(p.media),
-        svg: None,
+        svg: p.svg.map(media_id_to),
         crop: p.crop,
         mode: picture_mode_to(&p.mode),
         alpha: p.alpha,
@@ -200,6 +200,7 @@ fn picture_fill_from(p: cd_style::PictureFill) -> dm_style::PictureFill {
         adjust: picture_adjust_from(p.adjust),
         upright: p.upright,
         artistic: p.artistic.map(|a| dm_style::Artistic { effect: a.effect, original: media_id_from(a.original) }),
+        svg: p.svg.map(media_id_from),
     }
 }
 
@@ -1347,7 +1348,12 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
             dst.refs = src.refs;
         }
     }
-    out
+    let bare = dm_chart::Chart { raw: None, kept: Default::default(), ..c.clone() };
+    crate::chart_out::finish(out, |read| {
+        let mut back = chart_from_raw(read.clone(), c.raw.as_deref());
+        (back.raw, back.kept) = (None, Default::default());
+        back == bare
+    })
 }
 
 fn apply_series_dlbls_delete(raw: &str, series: &mut [dm_chart::Series]) {
@@ -1369,6 +1375,12 @@ fn apply_series_dlbls_delete(raw: &str, series: &mut [dm_chart::Series]) {
 }
 
 fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
+    let raw = c.raw.clone();
+    chart_from_raw(c, raw.as_deref())
+}
+
+/// The model's chart of `c`, whose XML is `raw`.
+fn chart_from_raw(c: cd_chart::Chart, raw: Option<&str>) -> dm_chart::Chart {
     let mut out = dm_chart::Chart {
         kind: chart_type_from(c.kind),
         title: c.title,
@@ -1419,8 +1431,14 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
         verbatim: c.verbatim,
         kept: chart_kept_from(c.kept),
     };
-    if let Some(raw) = &out.raw {
+    if let Some(raw) = raw {
         apply_series_dlbls_delete(raw, &mut out.series);
+    }
+    if raw.is_some() {
+        // A scatter chart joins its points unless the file says not to; ours are dots.
+        for s in out.series.iter_mut().filter(|s| s.line.is_none() && s.kind.unwrap_or(out.kind) == dm_chart::ChartType::Scatter) {
+            s.line = Some(dm_style::Line { width: Some(2.25), ..Default::default() });
+        }
     }
     out
 }

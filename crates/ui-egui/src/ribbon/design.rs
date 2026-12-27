@@ -56,8 +56,8 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
         });
     }
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Colors, "Colors", true);
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Colors"));
+        let r = big_button(ui, Icon::Colors, "Colours", true);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Colours"));
         egui::Popup::menu(&r).width(240.0).show(|ui| {
             for cs in deckcraft_model::theme::builtin_color_schemes() {
                 ui.horizontal(|ui| {
@@ -78,7 +78,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                 });
             }
             ui.separator();
-            if ui.button("Customize Colors…").clicked() {
+            if ui.button("Customise Colours…").clicked() {
                 run(app, "design.colors", json!({}));
                 ui.close();
             }
@@ -92,7 +92,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                 }
             }
             ui.separator();
-            if ui.button("Customize Fonts…").clicked() {
+            if ui.button("Customise Fonts…").clicked() {
                 run(app, "design.fonts", json!({}));
                 ui.close();
             }

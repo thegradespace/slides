@@ -1,4 +1,4 @@
-use super::{Color32, CornerRadius, Point, Pos2, Rect, SlideApp, Stroke, Tokens, ToolKind, Ui, Xf, Xfrm, box_handles, pos2, theme};
+use super::{Color32, CornerRadius, Point, Pos2, Rect, SlideApp, Stroke, Tokens, ToolKind, Ui, Xf, Xfrm, box_handles, pos2, screen_rect, theme};
 use deckcraft_engine::DocState;
 
 fn poly(p: &egui::Painter, pts: [Pos2; 4], stroke: Stroke) {
@@ -146,6 +146,20 @@ fn text_overlays(st: &DocState, ui: &Ui, painter: &egui::Painter, xf: Xf, t: &To
     }
 }
 
+/// A diagram saved without its drawing has nothing to show: say so on the slide being edited.
+fn undrawn_diagrams(st: &DocState, painter: &egui::Painter, xf: Xf, t: &Tokens) {
+    for s in st.shapes().iter().filter(|s| !s.hidden) {
+        let deckcraft_model::ShapeKind::Opaque { preview: None, xml, .. } = &s.kind else { continue };
+        let Some(x) = s.xfrm else { continue };
+        let r = screen_rect(xf, &x);
+        painter.rect(r, CornerRadius::same(4), t.chrome, Stroke::new(1.0, t.control_edge()), egui::StrokeKind::Inside);
+        let what = if xml.contains("drawingml/2006/diagram") { "This diagram" } else { "This item" };
+        let text = format!("{what} can't be drawn here. It is still in the file and is kept when you save.");
+        let galley = painter.layout(text, theme::font(13.0), t.text, (r.width() - 24.0).max(40.0));
+        painter.with_clip_rect(painter.clip_rect().intersect(r)).galley(r.center() - galley.size() / 2.0, galley, t.text);
+    }
+}
+
 pub(super) fn overlays(app: &mut SlideApp, ui: &Ui, painter: &egui::Painter, xf: Xf, t: &Tokens) {
     // Spelling squiggles under misspelt words (checked in the background).
     if let Some(st) = app.session.active() {
@@ -156,6 +170,7 @@ pub(super) fn overlays(app: &mut SlideApp, ui: &Ui, painter: &egui::Painter, xf:
         }
     }
     let Some(st) = app.session.active() else { return };
+    undrawn_diagrams(st, painter, xf, t);
     selection_handles(app, st, painter, xf, t);
     text_overlays(st, ui, painter, xf, t);
     // Smart guides, marquee, previews.

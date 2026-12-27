@@ -55,12 +55,12 @@ fn pick_hex(h: &mut Harness<'_, SlideApp>, button: &str, hex: &str) {
     h.get_by_label(button).click();
     h.run_steps(2);
     // The hex field is the text input on the "More Colors… #" label's row, to its right.
-    let label = h.get_by_label("More Colors… #").rect();
+    let label = h.get_by_label("More Colours… #").rect();
     let field = h
         .get_all_by_role(Role::TextInput)
         .find(|n| n.rect().min.x >= label.max.x - 1.0 && (n.rect().center().y - label.center().y).abs() < 6.0)
         .map(|n| n.rect().center())
-        .expect("the More Colors hex field");
+        .expect("the More Colours hex field");
     for pressed in [true, false] {
         h.input_mut().events.push(Event::PointerButton { pos: field, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
         h.run_steps(2);
@@ -111,7 +111,7 @@ fn shape_pattern_fill_keeps_preset_and_system_colors() {
     let pt = shape_pattern(&h, id);
     assert_eq!(pt.preset, "zigZag");
     assert_eq!((&pt.fg, &pt.bg), (&before.fg, &before.bg), "a preset change keeps both colors");
-    pick_hex(&mut h, "Foreground color", "00FF00");
+    pick_hex(&mut h, "Foreground colour", "00FF00");
     assert_eq!(shape_pattern(&h, id).bg, before.bg, "a foreground change keeps the background");
 }
 
@@ -145,7 +145,7 @@ fn shape_solid_fill_keeps_its_transparency_without_a_pattern_gallery() {
     // 0.37 exposes the slider's numeric entry as a SpinButton with the same name; the slider is
     // the control the user drags.
     let _ = h.get_by_role_and_label(Role::Slider, "Transparency");
-    assert!(h.query_by_label("Foreground color").is_none());
+    assert!(h.query_by_label("Foreground colour").is_none());
     assert!(h.query_by_label("Zig zag").is_none());
 }
 
@@ -153,11 +153,11 @@ fn shape_solid_fill_keeps_its_transparency_without_a_pattern_gallery() {
 fn shape_pattern_fill_sets_its_foreground_and_background_colors() {
     let (s, id) = patterned_shape();
     let mut h = harness(SlideApp::new(s, Services::default()), "format");
-    pick_hex(&mut h, "Foreground color", "00FF00");
+    pick_hex(&mut h, "Foreground colour", "00FF00");
     let pt = shape_pattern(&h, id);
     assert_eq!(pt.fg, ColorRef::rgb(Rgba::from_hex("00FF00").unwrap()));
     assert_eq!(pt.preset, "pct25", "the pattern stays");
-    pick_hex(&mut h, "Background color", "112233");
+    pick_hex(&mut h, "Background colour", "112233");
     let pt = shape_pattern(&h, id);
     assert_eq!(pt.bg, ColorRef::rgb(Rgba::from_hex("112233").unwrap()));
     assert_eq!(pt.fg, ColorRef::rgb(Rgba::from_hex("00FF00").unwrap()), "the foreground stays");
@@ -171,7 +171,7 @@ fn background_pattern_fill_offers_every_preset_and_both_colors() {
     h.get_by_label("Zig zag").click();
     h.run_steps(2);
     assert_eq!(background_pattern(&h).preset, "zigZag");
-    pick_hex(&mut h, "Background color", "FFEE00");
+    pick_hex(&mut h, "Background colour", "FFEE00");
     let pt = background_pattern(&h);
     assert_eq!((pt.preset.as_str(), pt.bg), ("zigZag", ColorRef::rgb(Rgba::from_hex("FFEE00").unwrap())));
 }

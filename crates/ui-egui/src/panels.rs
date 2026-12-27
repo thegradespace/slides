@@ -106,7 +106,7 @@ fn color_button(
     ui.horizontal(|ui| {
         ui.label(label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let r = widgets::drop_button(ui, "Color", vec2(70.0, 22.0), true);
+            let r = widgets::drop_button(ui, "Colour", vec2(70.0, 22.0), true);
             widgets::color_popup(&r).show(|ui| {
                 if let Some(c) = widgets::color_grid(ui, &sc, none_label) {
                     let (id, p) = on_pick(c);
@@ -258,7 +258,7 @@ mod tests {
 
     /// The "Color" drop buttons in the pane: the fill's, when it shows, and the line's.
     fn color_buttons(h: &Harness<'_, SlideApp>) -> usize {
-        h.query_all_by_role(egui::accesskit::Role::Button).filter(|n| n.accesskit_node().label().is_some_and(|l| l.trim() == "Color")).count()
+        h.query_all_by_role(egui::accesskit::Role::Button).filter(|n| n.accesskit_node().label().is_some_and(|l| l.trim() == "Colour")).count()
     }
 
     /// Fill colour and transparency controls appear only for fill kinds they can actually modify.
@@ -275,7 +275,7 @@ mod tests {
         ] {
             let h = fill_pane(fill);
             let fill_color = color_buttons(&h) == 2;
-            assert_eq!(fill_color, color, "{name}: fill Color button");
+            assert_eq!(fill_color, color, "{name}: fill Colour button");
             // 0.37 gives each slider's numeric entry its own SpinButton with the same name, so count
             // the sliders themselves: one per visible Transparency row.
             assert_eq!(
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(fill(&h), Some(Fill::Background));
         assert_eq!(h.state().session.active().unwrap().history.undo.len(), undo + 1, "one undo step");
         assert_eq!(h.get_by_label("Slide background fill").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
-        assert_eq!(color_buttons(&h), 1, "only the line's Color button");
+        assert_eq!(color_buttons(&h), 1, "only the line's Colour button");
         assert_eq!(h.query_all_by_role_and_label(egui::accesskit::Role::Slider, "Transparency").count(), 0);
         // A shape that already has the background fill shows this option chosen, not Automatic.
         let h = fill_pane(Some(json!({"background": true})));
@@ -376,7 +376,7 @@ mod tests {
         assert_eq!(group.fill, None, "the group's own fill is cleared");
         assert_eq!(h.get_by_label("Slide background fill").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
         assert_eq!(h.query_all_by_role_and_label(egui::accesskit::Role::Slider, "Transparency").count(), 0);
-        assert_eq!(color_buttons(&h), 1, "only the line's Color button");
+        assert_eq!(color_buttons(&h), 1, "only the line's Colour button");
     }
 
     /// A group whose picture uses the group's fill keeps that fill, and still shows Slide
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(h.get_by_label("Slide background fill").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
         assert!(h.query_by_label("Rotate with shape").is_none(), "no editor for the group's kept gradient");
         assert_eq!(h.query_all_by_role_and_label(egui::accesskit::Role::Slider, "Transparency").count(), 0);
-        assert_eq!(color_buttons(&h), 1, "only the line's Color button");
+        assert_eq!(color_buttons(&h), 1, "only the line's Colour button");
     }
 }
 

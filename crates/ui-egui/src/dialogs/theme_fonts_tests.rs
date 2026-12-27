@@ -31,7 +31,7 @@ fn undo_len(h: &Harness<'_, SlideApp>) -> usize {
 fn open_dialog(h: &mut Harness<'_, SlideApp>) {
     h.get_by_label("Fonts").click();
     h.run_steps(2);
-    h.get_by_label("Customize Fonts…").click();
+    h.get_by_label("Customise Fonts…").click();
     h.run_steps(3);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("themeFonts"));
 }

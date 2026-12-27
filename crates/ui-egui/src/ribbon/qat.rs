@@ -150,12 +150,12 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             }
         });
     }
-    let r = crate::widgets::icon_toggle(ui, Icon::ChevronDown, "Customize Quick Access Toolbar", true, false);
+    let r = crate::widgets::icon_toggle(ui, Icon::ChevronDown, "Customise Quick Access Toolbar", true, false);
     egui::Popup::menu(&r).show(|ui| {
-        ui.label(egui::RichText::new("Customize Quick Access Toolbar").strong());
+        ui.label(egui::RichText::new("Customise Quick Access Toolbar").strong());
         for c in common() {
             let mut on = app.ui.qat.iter().any(|q| q.same(&c.id, &Value::Null));
-            if ui.checkbox(&mut on, &c.label).changed() {
+            if crate::widgets::checkbox(ui, &mut on, &c.label).changed() {
                 let key = if on { "add" } else { "remove" };
                 let _ = command(app, &json!({key: c.id}));
             }
@@ -165,7 +165,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             ui.separator();
             for q in extra {
                 let mut on = true;
-                if ui.checkbox(&mut on, &q.label).changed() {
+                if crate::widgets::checkbox(ui, &mut on, &q.label).changed() {
                     let _ = command(app, &json!({"remove": q.id, "params": q.params}));
                 }
             }

@@ -161,7 +161,7 @@ fn options_shows_its_settings_as_switches_and_pills_on_pages() {
     use egui::accesskit::Role;
     let mut h = harness();
     open_options(&mut h);
-    for unit in ["Inches", "Centimeters", "Use system setting", "Light", "Dark"] {
+    for unit in ["Inches", "Centimetres", "Use system setting", "Light", "Dark"] {
         assert!(h.query_all_by_role_and_label(Role::RadioButton, unit).next().is_some(), "{unit} is a pill");
     }
     assert!(h.query_by_label("Show smart guides").is_none(), "the editing settings wait on their own page");

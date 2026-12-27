@@ -43,7 +43,7 @@ fn spelling_dialog_changes_and_ignores_words() {
     assert!(text(&h).contains("Our plan for teh"), "{}", text(&h));
     h.get_by_label("Ignore All").click();
     h.run_steps(3);
-    assert!(h.query_by_label_contains("No issues found").is_some());
+    assert!(h.query_by_label_contains("No mistakes found").is_some());
 }
 
 /// Misspelt words on the slide get squiggles from the background check; not the word being

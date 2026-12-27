@@ -38,7 +38,7 @@ pub fn align_menu(app: &mut SlideApp, ui: &mut Ui) {
     let to = if to_slide { "slide" } else { "selection" };
     for (l, e, ic) in [
         ("Align Left", "left", Icon::AlignObjLeft),
-        ("Align Center", "center", Icon::AlignObjCenter),
+        ("Align Centre", "center", Icon::AlignObjCenter),
         ("Align Right", "right", Icon::AlignObjRight),
         ("Align Top", "top", Icon::AlignObjTop),
         ("Align Middle", "middle", Icon::AlignObjMiddle),

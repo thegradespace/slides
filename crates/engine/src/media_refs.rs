@@ -31,6 +31,9 @@ macro_rules! walkers {
             if let Some(a) = &$($m)? p.artistic {
                 f(&$($m)? a.original);
             }
+            if let Some(svg) = &$($m)? p.svg {
+                f(svg);
+            }
         }
 
         pub fn fill(x: &$($m)? Fill, f: &mut F) {

@@ -3,7 +3,7 @@ use super::SlideApp;
 /// The selection's proofing language and whether it's marked Do Not Check Spelling: the run at
 /// the caret, else the first run of the first selected shape; US English when none says.
 pub fn selected_language(app: &SlideApp) -> (String, bool) {
-    let Some(st) = app.session.active() else { return ("en-US".into(), false) };
+    let Some(st) = app.session.active() else { return (deckcraft_model::home::lang(), false) };
     let run = |sh: &deckcraft_model::Shape, at: Option<(usize, usize)>| -> Option<deckcraft_model::RunProps> {
         let t = sh.text.as_ref()?;
         if let Some((p, c)) = at {
@@ -24,5 +24,5 @@ pub fn selected_language(app: &SlideApp) -> (String, bool) {
         _ => st.selection.shapes.first().and_then(|id| st.shape(*id)).and_then(|sh| run(sh, None)),
     };
     let props = props.unwrap_or_default();
-    (props.lang.unwrap_or_else(|| "en-US".into()), props.no_proof == Some(true))
+    (props.lang.unwrap_or_else(deckcraft_model::home::lang), props.no_proof == Some(true))
 }

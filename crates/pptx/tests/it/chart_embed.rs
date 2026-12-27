@@ -20,7 +20,30 @@ fn chart_pptx() -> Vec<u8> {
     shape.kind = ShapeKind::Chart(Box::new(Chart::sample(ChartType::Pie)));
     slide.shapes.push(shape);
     p.slides.push(Arc::new(slide));
-    deckcraft_pptx::export(&p).expect("export")
+    without_workbook(&deckcraft_pptx::export(&p).expect("export"))
+}
+
+/// The file with the workbooks this app gives its charts taken out, for a test to add its own.
+fn without_workbook(bytes: &[u8]) -> Vec<u8> {
+    let cut = |xml: &str, from: &str, to: &str| match xml.find(from) {
+        Some(a) => {
+            let b = xml[a..].find(to).expect("end") + a + to.len();
+            format!("{}{}", &xml[..a], &xml[b..])
+        }
+        None => xml.to_owned(),
+    };
+    let mut kept = parts(bytes);
+    kept.retain(|(n, _)| !n.starts_with("ppt/embeddings/") && !n.starts_with("ppt/charts/_rels/"));
+    for (name, data) in &mut kept {
+        let xml = String::from_utf8_lossy(data).into_owned();
+        if name.starts_with("ppt/charts/chart") {
+            let xml = cut(&xml, "<c:externalData", "</c:externalData>");
+            *data = cut(&xml, "<cx:externalData", "/>").into_bytes();
+        } else if name == "[Content_Types].xml" {
+            *data = cut(&xml, r#"<Override PartName="/ppt/embeddings/"#, "/>").into_bytes();
+        }
+    }
+    saved_zip(&kept)
 }
 
 /// Add an embedded workbook and point the chart part at it, the way PowerPoint writes a chart.
@@ -120,26 +143,149 @@ fn an_unchanged_chart_keeps_its_embedded_workbook() {
     assert!(xml.contains("externalData"), "{xml}");
 }
 
-#[test]
-fn an_edited_chart_does_not_write_a_stale_workbook() {
-    let src = with_workbook(&chart_pptx());
-    let mut p = deckcraft_pptx::import(&src).expect("import");
+/// The pie on the first slide.
+fn pie(p: &mut deckcraft_model::Presentation) -> &mut Chart {
     let slide = Arc::make_mut(p.slides.get_mut(0).expect("slide"));
-    let chart = slide.shapes.iter_mut().find_map(|s| match &mut s.kind {
+    let found = slide.shapes.iter_mut().find_map(|s| match &mut s.kind {
         ShapeKind::Chart(c) if s.name == "Pie" => Some(c),
         _ => None,
     });
-    let chart = chart.expect("pie");
-    let value = chart.series.get_mut(0).and_then(|s| s.values.get_mut(0)).expect("value");
-    *value = Some(99.0);
-    let saved = parts(&deckcraft_pptx::export(&p).expect("export"));
-    assert!(saved.iter().all(|(n, _)| !n.starts_with("ppt/embeddings/")), "a stale workbook was written after the chart changed");
-    let xml = saved
-        .iter()
-        .find(|(n, _)| n.starts_with("ppt/charts/chart") && n.ends_with(".xml"))
-        .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
-        .expect("chart xml");
-    assert!(!xml.contains("externalData"), "{xml}");
+    found.expect("pie")
+}
+
+fn chart_xml(saved: &[(String, Vec<u8>)]) -> String {
+    // An Office 2016 chart comes with a plain one for older programs.
+    let part = saved.iter().filter(|(n, _)| n.starts_with("ppt/charts/chart") && n.ends_with(".xml")).max_by_key(|(n, _)| n.contains("chartEx"));
+    part.map(|(_, d)| String::from_utf8_lossy(d).into_owned()).expect("chart xml")
+}
+
+/// The chart's one workbook.
+fn workbook(saved: &[(String, Vec<u8>)]) -> &[u8] {
+    let books: Vec<_> = saved.iter().filter(|(n, _)| n.starts_with("ppt/embeddings/")).collect();
+    assert_eq!(books.len(), 1, "{:?}", books.iter().map(|b| &b.0).collect::<Vec<_>>());
+    &books[0].1
+}
+
+fn sheet(book: &[u8]) -> String {
+    let sheet = parts(book).into_iter().find(|(n, _)| n == "xl/worksheets/sheet1.xml").expect("sheet");
+    String::from_utf8(sheet.1).expect("sheet xml")
+}
+
+#[test]
+fn an_edited_chart_gets_a_workbook_with_its_new_numbers() {
+    let src = with_workbook(&chart_pptx());
+    let mut p = deckcraft_pptx::import(&src).expect("import");
+    let chart = pie(&mut p);
+    *chart.series.get_mut(0).and_then(|s| s.values.get_mut(0)).expect("value") = Some(99.0);
+    let edited = chart.clone();
+    let bytes = deckcraft_pptx::export(&p).expect("export");
+    let saved = parts(&bytes);
+    assert_ne!(workbook(&saved), WORKBOOK, "a stale workbook was written after the chart changed");
+    let sheet = sheet(workbook(&saved));
+    assert!(sheet.contains(r#"r="B2""#) && sheet.contains("<v>99</v>"), "{sheet}");
+    let xml = chart_xml(&saved);
+    assert_eq!(xml.matches("<c:externalData").count(), 1, "{xml}");
+    assert!(xml.contains("Sheet1!$B$2"), "{xml}");
+    let back = chart_of(&bytes);
+    assert_eq!((back.series, back.categories, back.title), (edited.series, edited.categories, edited.title));
+}
+
+#[test]
+fn a_new_title_leaves_the_rest_of_the_chart_and_its_workbook_alone() {
+    let marked =
+        |xml: &str| xml.replacen("<c:plotArea>", r#"<c:plotArea><c:layout><c:manualLayout><c:x val="0.123"/></c:manualLayout></c:layout>"#, 1);
+    let src = with_workbook(&rewrite_chart(&chart_pptx(), marked));
+    assert!(chart_xml(&parts(&src)).contains("0.123"));
+    let mut p = deckcraft_pptx::import(&src).expect("import");
+    pie(&mut p).title = Some("Visitors & members".into());
+    let bytes = deckcraft_pptx::export(&p).expect("export");
+    let saved = parts(&bytes);
+    assert_eq!(workbook(&saved), WORKBOOK);
+    let xml = chart_xml(&saved);
+    assert!(xml.contains("0.123") && xml.contains("Visitors &amp; members"), "{xml}");
+    assert_eq!(chart_of(&bytes).title.as_deref(), Some("Visitors & members"));
+}
+
+#[test]
+fn a_new_chart_of_every_kind_carries_its_numbers() {
+    use ChartType::*;
+    let kinds = [
+        Column,
+        StackedColumn,
+        PercentColumn,
+        Bar,
+        StackedBar,
+        PercentBar,
+        Line,
+        LineMarkers,
+        StackedLine,
+        Area,
+        StackedArea,
+        Pie,
+        Doughnut,
+        Scatter,
+        Bubble,
+        Radar,
+        FilledRadar,
+        Stock,
+        Surface,
+        Histogram,
+        Pareto,
+        BoxWhisker,
+        Waterfall,
+        Funnel,
+        Treemap,
+        Sunburst,
+        Combo,
+    ];
+    for kind in kinds {
+        let mut p = deckcraft_pptx::import(&chart_pptx()).expect("import");
+        *pie(&mut p) = Chart::sample(kind);
+        let before = pie(&mut p).clone();
+        let bytes = deckcraft_pptx::export(&p).expect("export");
+        let saved = parts(&bytes);
+        let sheet = sheet(workbook(&saved));
+        for v in before.series.iter().flat_map(|s| s.values.iter().chain(&s.x_values).chain(&s.sizes)).flatten() {
+            assert!(sheet.contains(&format!("<v>{v}</v>")), "{kind:?} {v}: {sheet}");
+        }
+        let labelled = !matches!(kind, Scatter | Bubble);
+        assert!(!labelled || before.categories.iter().all(|c| sheet.contains(c.as_str())), "{kind:?}: {sheet}");
+        assert!(chart_xml(&saved).contains("externalData"), "{kind:?}");
+        let back = chart_of(&bytes);
+        // The writer has no surface chart: one is saved as an area chart.
+        let saved_as = if kind == Surface { Area } else { kind };
+        assert_eq!((back.kind, back.series.len()), (saved_as, before.series.len()));
+        assert!(back.series.iter().zip(&before.series).all(|(a, b)| a.values == b.values && a.name == b.name), "{kind:?}");
+        // Saving it again changes nothing.
+        let again = deckcraft_pptx::export(&deckcraft_pptx::import(&bytes).expect("import")).expect("export");
+        assert_eq!(chart_xml(&parts(&again)), chart_xml(&saved), "{kind:?}");
+    }
+}
+
+#[test]
+fn axis_step_hidden_and_reversed_axes_and_dots_are_saved() {
+    let mut p = deckcraft_pptx::import(&chart_pptx()).expect("import");
+    let mut bar = Chart::sample(ChartType::Bar);
+    (bar.y_major, bar.y_hidden, bar.cat_reversed) = (Some(2.5), true, true);
+    *pie(&mut p) = bar;
+    let back = chart_of(&deckcraft_pptx::export(&p).expect("export"));
+    assert_eq!((back.y_major, back.y_hidden, back.cat_reversed), (Some(2.5), true, true));
+    *pie(&mut p) = Chart::sample(ChartType::Scatter);
+    let xml = chart_xml(&parts(&deckcraft_pptx::export(&p).expect("export")));
+    assert!(xml.contains("<a:noFill/>"), "{xml}");
+}
+
+/// The file with its chart's XML changed.
+fn rewrite_chart(bytes: &[u8], f: impl Fn(&str) -> String) -> Vec<u8> {
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, mut data) in parts(bytes) {
+        if name.starts_with("ppt/charts/chart") && name.ends_with(".xml") {
+            data = f(&String::from_utf8(data).expect("chart xml")).into_bytes();
+        }
+        out.start_file(&name, zip::write::SimpleFileOptions::default()).expect("start");
+        out.write_all(&data).expect("write");
+    }
+    out.finish().expect("finish").into_inner()
 }
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
@@ -204,7 +350,7 @@ fn kept_chart_parts_never_collide_with_written_parts() {
     pic.kind = ShapeKind::Picture { fill: deckcraft_model::style::PictureFill { media: img, ..Default::default() } };
     slide.shapes.push(pic);
     p.slides.push(Arc::new(slide));
-    let base = deckcraft_pptx::export(&p).expect("export");
+    let base = without_workbook(&deckcraft_pptx::export(&p).expect("export"));
     assert!(parts(&base).iter().any(|(n, d)| n == "ppt/media/image1.png" && *d == picture));
 
     // The chart's own relationships reach the slide picture's part and a drawing whose
@@ -295,7 +441,7 @@ fn an_unchanged_chartex_keeps_its_embedded_workbook() {
     shape.kind = ShapeKind::Chart(Box::new(Chart::sample(ChartType::Waterfall)));
     slide.shapes.push(shape);
     p.slides.push(Arc::new(slide));
-    let base = deckcraft_pptx::export(&p).expect("export");
+    let base = without_workbook(&deckcraft_pptx::export(&p).expect("export"));
     assert!(parts(&base).iter().any(|(n, _)| n == "ppt/charts/chartEx1.xml"));
     let rels = format!(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RT}/package" Target="../embeddings/Microsoft_Excel_Worksheet1.xlsx"/></Relationships>"#

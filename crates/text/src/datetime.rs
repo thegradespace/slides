@@ -90,7 +90,7 @@ pub fn field_text(kind: &str, lang: Option<&str>, now: DateTime) -> Option<Strin
     if !now.is_valid() {
         return None;
     }
-    let lang = lang.map(str::trim).filter(|l| !l.is_empty()).unwrap_or("en-US").to_ascii_lowercase();
+    let lang = lang.map(str::trim).filter(|l| !l.is_empty()).map_or_else(deckcraft_model::home::lang, str::to_owned).to_ascii_lowercase();
     let english = lang == "en" || lang.starts_with("en-");
     let month = MONTHS.get(now.month.checked_sub(1)? as usize)?;
     let mon = month.get(..3)?;

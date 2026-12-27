@@ -35,6 +35,10 @@ if [[ -n "$FONTS" ]]; then
     if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/Licences/OFL-$(basename "$(dirname "$f")").txt"; fi
   done
 fi
+# The spelling dictionaries ask the same.
+for d in "$ROOT"/crates/engine/dictionaries/*/; do
+  cp "$d/LICENCE-SCOWL.txt" "$APP/Contents/Resources/Licences/SCOWL-$(basename "$d").txt"
+done
 # Every licence the app must carry, in one folder: ours, and that of each package built into it.
 python3 "$ROOT/scripts/gs-licences.py" deckcraft,deckcraft-cli "$APP/Contents/Resources/Licences"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \

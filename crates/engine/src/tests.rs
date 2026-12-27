@@ -7442,6 +7442,36 @@ fn slide_master_view_rejects_invalid_indices() {
     assert!(s.execute("view.slideMaster", &json!({"master": 0})).is_ok());
 }
 
+/// A name ending in another program's format used to get our own bytes, which nothing opened.
+#[test]
+fn endings_of_other_programs_are_refused_and_copies_leave_the_deck_unsaved() {
+    let dir = std::env::temp_dir().join(format!("gs-slides-endings-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |name: &str| dir.join(name).to_string_lossy().to_string();
+    let mut s = session();
+    s.execute("slide.new", &json!({})).unwrap();
+    for name in ["talk.ppt", "talk.ODP", "talk.key", "talk.mp4", "talk.docx"] {
+        for cmd in ["file.save", "file.saveAs", "file.export"] {
+            let e = s.execute(cmd, &json!({"path": at(name)})).unwrap_err().to_string();
+            assert!(e.contains("can't write ."), "{e}");
+        }
+        assert!(!dir.join(name).exists(), "{name}");
+    }
+    for name in ["talk.txt", "talk.md", "talk.pdf"] {
+        let r = s.execute("file.saveAs", &json!({"path": at(name)})).unwrap();
+        assert_eq!(r["copy"], json!(true), "{name}");
+        let d = s.doc().unwrap();
+        assert!(d.is_dirty() && d.path.is_none(), "{name} is a copy: the slides are still unsaved");
+    }
+    s.execute("file.saveAs", &json!({"path": at("Plan v1.2.pptx")})).unwrap();
+    assert!(!s.doc().unwrap().is_dirty());
+    let e = s.execute("file.open", &json!({"path": at("gone.pptx")})).unwrap_err().to_string();
+    assert!(e.contains("We can't find") && !e.contains("os error"), "{e}");
+    let e = s.execute("file.saveAs", &json!({"path": at("no/such/talk.pptx")})).unwrap_err().to_string();
+    assert!(e.contains("its folder isn't there") && !e.contains("os error"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn save_to_image_path_is_an_error_not_zip_bytes() {
     let dir = std::env::temp_dir().join(format!("deckcraft-save-img-{}", std::process::id()));
@@ -7629,4 +7659,50 @@ fn shape_adjust_and_quick_style_reject_invalid_index() {
     assert_eq!(s.doc().unwrap().shape(id).unwrap().geom, before.geom);
     assert_eq!(s.doc().unwrap().shape(id).unwrap().style, before.style);
     s.execute("shape.adjust", &json!({"value": 0.4})).unwrap();
+}
+
+#[test]
+fn an_svg_picture_is_kept_with_an_ordinary_one_beside_it() {
+    const LOGO: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#0047FF"/></svg>"##;
+    let mut s = session();
+    let id = s.execute("insert.picture", &json!({"name": "logo.svg", "data": cmd::base64_encode(LOGO)})).unwrap()["id"].clone();
+    let shape = s.doc().unwrap().shapes().iter().find(|x| json!(x.id) == id).unwrap().clone();
+    let b = shape.xfrm.unwrap();
+    assert!((b.w / b.h - 2.0).abs() < 1e-6, "{b:?}");
+
+    let dir = std::env::temp_dir().join(format!("deckcraft-svg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Logo.pptx").to_string_lossy().to_string();
+    s.execute("file.saveAs", &json!({"path": path})).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": path})).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let doc = &s.doc().unwrap().doc;
+    let fill = doc.slides[0]
+        .shapes
+        .iter()
+        .find_map(|x| match &x.kind {
+            deckcraft_model::ShapeKind::Picture { fill } => Some(fill.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let bytes = |id| &doc.media.iter().find(|m| m.id == id).unwrap().data;
+    assert_eq!(&bytes(fill.svg.expect("the SVG"))[..], LOGO);
+    assert!(bytes(fill.media).starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn emoji_are_drawn_in_colour_and_reach_a_pdf() {
+    // Skipped where no colour emoji font is installed.
+    if !deckcraft_fonts::FontDb::global().cascade(&['😀'], &[], "Regular").is_color() {
+        return;
+    }
+    let mut s = session();
+    s.execute("insert.textBox", &json!({"rect": [100, 100, 300, 120], "text": "😀"})).unwrap();
+    let doc = &s.doc().unwrap().doc;
+    let img = deckcraft_render::render_slide(doc, 0, &deckcraft_render::RenderOpts { scale: 1.0, ..Default::default() });
+    let yellow = img.pixels.chunks_exact(4).filter(|p| p[0] > 200 && p[1] > 140 && p[2] < 120).count();
+    assert!(yellow > 20, "{yellow} yellow pixels");
+    let pdf = deckcraft_pdf::export(doc, &Default::default()).expect("pdf");
+    assert!(pdf.starts_with(b"%PDF"));
 }

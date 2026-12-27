@@ -233,8 +233,9 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.window_stroke = Stroke::new(1.0, t.card_border);
     v.window_corner_radius = CornerRadius::same(10);
     v.menu_corner_radius = CornerRadius::same(8);
-    v.selection.bg_fill = t.accent.gamma_multiply(0.85);
-    v.selection.stroke = Stroke::new(1.0, t.accent_text);
+    // Text keeps its own colour on a selected choice, so the fill is the pale one.
+    v.selection.bg_fill = t.selected;
+    v.selection.stroke = Stroke::new(1.0, t.accent);
     v.hyperlink_color = t.accent;
     v.override_text_color = Some(t.text);
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
@@ -587,6 +588,18 @@ mod tests {
             assert!(x('4') < x('2'), "the adjacent number keeps its LTR order");
         });
         frame(&mut text, vec![]); // consume the atlas updates from the explicit layout above
+    }
+
+    #[test]
+    fn a_selected_choice_keeps_readable_text() {
+        for t in [super::Tokens::light(), super::Tokens::dark()] {
+            let ctx = egui::Context::default();
+            super::apply(&ctx, &t);
+            let v = ctx.global_style().visuals.clone();
+            let text = v.override_text_color.unwrap();
+            assert!(contrast(text, v.selection.bg_fill) >= 4.5, "{text:?} on {:?}", v.selection.bg_fill);
+            assert!(contrast(t.control_edge(), t.field_bg) >= 3.0);
+        }
     }
 
     #[test]

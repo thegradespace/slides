@@ -8,6 +8,17 @@ const DATE_LANGS: &[(&str, &str)] = &[
     ("sv-SE", "Swedish"),
 ];
 
+/// The dialog's language to start with: the computer's when it is listed, British English for the
+/// other English-speaking countries that write the day first.
+fn home_date_lang() -> &'static str {
+    let home = deckcraft_model::home::lang();
+    match DATE_LANGS.iter().find(|(k, _)| *k == home) {
+        Some((k, _)) => k,
+        None if home.starts_with("en-") && home != "en-CA" => "en-GB",
+        None => "en-US",
+    }
+}
+
 /// Samples `field_text` can compute for `lang`. Named months and AM/PM exist for English only;
 /// other languages keep the numeric date and the 24-hour times.
 pub(super) fn date_rows(lang: &str) -> Vec<(&'static str, String)> {
@@ -31,7 +42,7 @@ pub(super) fn date_rows(lang: &str) -> Vec<(&'static str, String)> {
 pub(super) fn date_time_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.set_min_width(440.0);
     ui.label("Available formats:");
-    let lang = d.get("language", "en-US");
+    let lang = d.get("language", home_date_lang());
     let rows = date_rows(&lang);
     if !rows.iter().any(|(k, _)| *k == d.get("format", "datetime1"))
         && let Some((k, _)) = rows.first()
@@ -71,7 +82,7 @@ pub(super) fn date_time_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
     let update = check(ui, d, "Update automatically", "update", true);
     let (ok, cancel) = buttons(ui, "OK");
     if ok {
-        let lang = d.get("language", "en-US");
+        let lang = d.get("language", home_date_lang());
         let mut format = d.get("format", "datetime1");
         let probe = deckcraft_text::datetime::DateTime::new(2026, 10, 9, 20, 5, 7);
         if deckcraft_text::datetime::field_text(&format, Some(&lang), probe).is_none() {

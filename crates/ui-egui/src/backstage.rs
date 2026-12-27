@@ -220,7 +220,7 @@ impl Backstage {
             print_layout: "slides",
             print_hidden: false,
             print_frame: true,
-            print_paper: "letter",
+            print_paper: deckcraft_model::home::paper(),
             print_landscape: false,
             preview_page: 0,
             export: ExportTask::Pdf,
@@ -390,7 +390,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         let w = &mut ui.visuals_mut().widgets;
         w.inactive.bg_fill = t.field_bg;
         w.inactive.weak_bg_fill = t.field_bg;
-        w.inactive.bg_stroke = Stroke::new(1.0, t.border);
+        w.inactive.bg_stroke = Stroke::new(1.0, t.control_edge());
         w.hovered.bg_stroke = Stroke::new(1.0, t.accent);
         w.active.bg_stroke = Stroke::new(1.0, t.accent);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

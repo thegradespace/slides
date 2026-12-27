@@ -1,3 +1,5 @@
+use deckcraft_model::Presentation;
+
 use super::{
     EngineError, MediaClip, NO_ID_SPACE, PictureFill, Result, Session, Shape, ShapeKind, Value, Xfrm, add_shape, bad, base64_decode, default_rect,
     json, rect_param, str_param, xfrm_of,
@@ -79,11 +81,25 @@ fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
         .with_guessed_format()
         .ok()
         .and_then(|r| r.into_dimensions().ok())
-        .map(|(w, h)| (w as f64 * 0.75, h as f64 * 0.75))
+        .map(|(w, h)| (w as f64, h as f64))
+        .or_else(|| deckcraft_render::svg::size(bytes))
+        .map(|(w, h)| (w * 0.75, h * 0.75))
         .unwrap_or((288.0, 216.0));
     let size = s.active().map(|d| d.doc.slide_size).unwrap_or(deckcraft_model::defaults::WIDE);
     let k = (size.width * 0.9 / w.max(1.0)).min(size.height * 0.9 / h.max(1.0)).min(1.0);
     (w * k, h * k)
+}
+
+/// Add a picture file to the presentation and give the fill that shows it. An SVG gets an ordinary
+/// picture beside it, as PowerPoint writes one, for programs that don't draw SVG.
+pub(crate) fn picture_fill(doc: &mut Presentation, cmd: &str, name: &str, ct: &str, bytes: Vec<u8>) -> Result<PictureFill> {
+    let mut add = |name: &str, ct: &str, bytes| doc.add_media(name, ct, bytes).ok_or_else(|| bad(cmd, NO_ID_SPACE));
+    if ct != "image/svg+xml" {
+        return Ok(PictureFill { media: add(name, ct, bytes)?, ..Default::default() });
+    }
+    let png = deckcraft_render::svg::fallback_png(&bytes).ok_or_else(|| EngineError::Other(format!("{name}: the picture can't be read")))?;
+    let stem = std::path::Path::new(name).file_stem().map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());
+    Ok(PictureFill { media: add(&format!("{stem}.png"), "image/png", png)?, svg: Some(add(name, ct, bytes)?), ..Default::default() })
 }
 
 pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
@@ -92,7 +108,7 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
     if !ct.starts_with("image/") {
         return Err(bad("insert.picture", format!("{name} is not a picture")));
     }
-    if ct != "image/svg+xml" && deckcraft_render::decode_image(&bytes).is_none() {
+    if deckcraft_render::decode_image(&bytes).is_none() {
         return Err(EngineError::Other(format!("{name}: the picture can't be read")));
     }
     let (w, h) = fitted(s, &bytes);
@@ -127,13 +143,9 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         }
         _ => [0.0; 4],
     };
-    let media = s.edit(|doc, _| doc.add_media(&name, ct, bytes).ok_or_else(|| bad("insert.picture", NO_ID_SPACE)))?;
-    let shape = Shape {
-        xfrm: Some(rect),
-        kind: ShapeKind::Picture { fill: PictureFill { media, crop, ..Default::default() } },
-        descr: name.clone(),
-        ..Default::default()
-    };
+    let fill = s.edit(|doc, _| picture_fill(doc, "insert.picture", &name, ct, bytes))?;
+    let shape =
+        Shape { xfrm: Some(rect), kind: ShapeKind::Picture { fill: PictureFill { crop, ..fill } }, descr: name.clone(), ..Default::default() };
     if let Some((ph_id, _)) = target_ph {
         // Replace the placeholder with the picture (it keeps the placeholder link).
         let phv = s.doc()?.shape(ph_id).and_then(|x| x.ph.clone());

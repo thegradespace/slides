@@ -279,7 +279,7 @@ pub fn effects_menu(app: &mut SlideApp, ui: &mut Ui) {
             ("No Shadow", "none"),
             ("Outer", "outer"),
             ("Bottom", "bottom"),
-            ("Centered", "center"),
+            ("Centred", "center"),
             ("Inner", "inner"),
             ("Perspective", "perspective"),
         ] {

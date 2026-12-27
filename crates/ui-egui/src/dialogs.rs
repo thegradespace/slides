@@ -76,7 +76,7 @@ pub(crate) fn title(id: &str) -> &'static str {
         "fileProtected" => "This file is read-only",
         "fileInUse" => "This presentation is open somewhere else",
         "goBack" => "Go back to the file as you last saved it?",
-        "themeColors" => "Create New Theme Colors",
+        "themeColors" => "Create New Theme Colours",
         "themeFonts" => "Create New Theme Fonts",
         _ => "Gradespace Slides",
     }

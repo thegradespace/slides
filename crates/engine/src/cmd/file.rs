@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "file.render", "Render Slide", [], None, "{slide?: index, scale?, edit?: bool, transparentBackground?: bool} → {png: base64, width, height}", has_doc, render),
         cmd!(
             query "slide.colorAt",
-            "Color At",
+            "Colour At",
             [],
             None,
             "{slide?: index, x, y (slide units), scale?: px per unit (2)} → {color: \"RRGGBB\", alpha: 0..255, x, y}: the colour drawn at a point of the slide (the Eyedropper)",
@@ -434,7 +434,9 @@ pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
         "rtf" => Ok(deckcraft_format::rtf::slides_to_rtf(doc).into_bytes()),
         "pdf" => deckcraft_pdf::export(doc, &Default::default()).map_err(|e| EngineError::Other(e.to_string())),
         "gif" => gif_bytes(doc, &Value::Null),
-        "png" | "jpeg" | "jpg" => Err(EngineError::Other("saving a presentation as a single image isn't supported; use file.export".into())),
+        "png" | "jpeg" | "jpg" => {
+            Err(EngineError::Other("A picture can't hold a whole presentation. Use File, then Export, to save the slides as pictures.".into()))
+        }
         _ => deckcraft_format::save(doc).map_err(|e| EngineError::Other(e.to_string())),
     }
 }
@@ -472,7 +474,7 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<deckcraft_pdf::PdfOptions>
         "landscape" => true,
         other => return Err(bad("file.export", format!("orientation “{other}” isn't portrait or landscape"))),
     };
-    let paper = str_param(p, "paper").unwrap_or("letter");
+    let paper = str_param(p, "paper").unwrap_or(deckcraft_model::home::paper());
     o.paper = deckcraft_pdf::paper_size(paper, landscape).ok_or_else(|| {
         let ids: Vec<&str> = deckcraft_pdf::PAPERS.iter().map(|p| p.0).collect();
         bad("file.export", format!("paper “{paper}” isn't one of {}", ids.join(", ")))
@@ -527,6 +529,35 @@ pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", 
 pub fn writable_format_for_path(path: &str) -> Option<&'static str> {
     let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     WRITABLE_EXTENSIONS.contains(&ext.as_str()).then(|| format_for_path(path))
+}
+
+/// Endings of files other programs make and this one can't write. Saving under one would put our
+/// own format inside a file that then opens nowhere.
+const FOREIGN_EXTENSIONS: &[&str] = &[
+    "ppt", "pps", "pot", "pptm", "ppsm", "potm", "odp", "otp", "key", "mp4", "m4v", "mov", "wmv", "avi", "webm", "mkv", "mp3", "wav", "svg", "webp",
+    "bmp", "tif", "tiff", "heic", "emf", "wmf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv", "html", "htm", "xml", "json", "xps", "zip",
+];
+
+/// Why `path` can't be written, when its ending names a format this app doesn't write.
+fn refuse_foreign_ending(path: &str) -> Result<()> {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !FOREIGN_EXTENSIONS.contains(&ext.as_str()) {
+        return Ok(());
+    }
+    let instead = match ext.as_str() {
+        "ppt" | "pps" | "pot" | "pptm" | "ppsm" | "potm" => "Use .pptx instead, which every PowerPoint since 2007 opens",
+        "odp" | "otp" | "key" => "Use .pptx instead, which LibreOffice and Keynote open",
+        "mp4" | "m4v" | "mov" | "wmv" | "avi" | "webm" | "mkv" => "Use .gif for a moving picture of the slides, or .pptx",
+        "svg" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "emf" | "wmf" => "Use .png or .jpg for a picture",
+        _ => "Use .pptx for PowerPoint or .pdf to send or print",
+    };
+    Err(EngineError::Other(format!("Gradespace Slides can't write .{ext} files. {instead}.")))
+}
+
+/// Whether a file in `format` holds the whole presentation, so that saving one leaves nothing
+/// unsaved. The others (text, PDF, pictures) are copies.
+fn keeps_everything(format: &str) -> bool {
+    !matches!(format, "outline" | "txt" | "markdown" | "md" | "rtf" | "pdf" | "gif" | "png" | "jpeg" | "jpg")
 }
 
 /// Animated GIF bytes for `doc` with the options in `p` (see [`crate::gif_export::GifOptions::from_params`]).
@@ -604,6 +635,9 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         s.ui_requests.push(crate::UiRequest::Dialog { id: question.into(), params: json!({}) });
         return Ok(json!({"saved": false, "asked": question}));
     }
+    if p.get("format").is_none() {
+        refuse_foreign_ending(&path)?;
+    }
     let format = str_param(p, "format").unwrap_or(format_for_path(&path));
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -612,6 +646,9 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         #[cfg(not(target_arch = "wasm32"))]
         s.sync_file_guards();
         return Err(e);
+    }
+    if !keeps_everything(format) {
+        return Ok(json!({"path": path, "bytes": bytes.len(), "copy": true}));
     }
     mark_saved(s, Some(path.clone()))?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
@@ -785,6 +822,9 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
+    if p.get("format").is_none() {
+        refuse_foreign_ending(&path)?;
+    }
     let format = str_param(p, "format").unwrap_or(format_for_path(&path)).to_string();
     #[cfg(not(target_arch = "wasm32"))]
     s.let_go_of_file(&path);

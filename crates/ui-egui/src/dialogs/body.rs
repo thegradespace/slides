@@ -128,7 +128,7 @@ fn dlg_slide_size(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             put_slide_dim(d, "h", w, ppu);
         }
     });
-    let maximize = check(ui, d, "Maximize content (else ensure fit)", "max", false);
+    let maximize = check(ui, d, "Maximise content (else ensure fit)", "max", false);
     let (ok, cancel) = buttons(ui, "OK");
     if ok {
         let (w, h) = (slide_dim_points(d, "w", ppu, cur.width), slide_dim_points(d, "h", ppu, cur.height));
@@ -146,7 +146,7 @@ fn dlg_header_footer(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let fmt_now = if hf.date_format.is_empty() { "datetime1".to_string() } else { hf.date_format.clone() };
     // Not `d.get`: that stores the default as if the user had picked it.
     let fmt = d.fields.get("dateFormat").cloned().unwrap_or_else(|| fmt_now.clone());
-    let rows = date_rows("en-US");
+    let rows = date_rows(&deckcraft_model::home::lang());
     let label = rows.iter().find(|(k, _)| *k == fmt).map(|(_, s)| s.clone()).unwrap_or_else(|| fmt.clone());
     ui.add_enabled_ui(date && automatic, |ui| {
         ui.horizontal(|ui| {
@@ -414,7 +414,7 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         for (i, (k, l)) in styles.iter().enumerate() {
             let r = ui.add_sized(
                 vec2(if tab == "numbered" { 88.0 } else { 44.0 }, 40.0),
-                egui::Button::selectable(current == *k, egui::RichText::new(*l).size(16.0)),
+                crate::widgets::choice(ui, current == *k, egui::RichText::new(*l).size(16.0)),
             );
             if r.clicked() {
                 d.fields.insert(style_key.into(), (*k).into());
@@ -442,7 +442,7 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ];
     let color = d.get("color", "");
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new("Color:"));
+        let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new("Colour:"));
         let combo = egui::ComboBox::from_id_salt("bullet-color")
             .selected_text(colors.iter().find(|c| c.0 == color).map_or("Automatic", |c| c.1))
             .show_ui(ui, |ui| {
@@ -953,20 +953,19 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         _ => ui.label(
             egui::RichText::new(format!(
-                "No {} dictionary is installed, so only common misspellings are found. Put a Hunspell .aff/.dic pair in {}.",
-                info.get("lang").and_then(Value::as_str).unwrap_or("en-US"),
-                info.get("folders")
-                    .and_then(Value::as_array)
-                    .and_then(|a| a.get(1).or(a.first()))
-                    .and_then(Value::as_str)
-                    .unwrap_or("a dictionaries folder")
+                "Gradespace Slides has no {} dictionary yet, so it can only find the commonest mistakes. English is built in.",
+                crate::canvas::squiggles::display_lang_name(ui.ctx(), info.get("lang").and_then(Value::as_str).unwrap_or("en-US")),
             ))
             .small()
             .weak(),
         ),
     };
     if list.is_empty() {
-        ui.label("The spelling check is complete. No issues found.");
+        ui.label(if available {
+            "The spelling check is complete. No mistakes found."
+        } else {
+            "None of the commonest mistakes were found. The rest of the text wasn't checked."
+        });
     }
     let mut add_ignore = None;
     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -1209,13 +1208,15 @@ fn dlg_chart_data(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         g
     });
-    egui::Grid::new("chartdata").striped(true).show(ui, |ui| {
-        for row in grid.iter_mut() {
-            for cell in row.iter_mut() {
-                ui.add(egui::TextEdit::singleline(cell).hint_text("Chart cell").desired_width(70.0));
+    egui::ScrollArea::both().max_height(360.0).max_width(560.0).show(ui, |ui| {
+        egui::Grid::new("chartdata").striped(true).min_col_width(104.0).show(ui, |ui| {
+            for row in grid.iter_mut() {
+                for cell in row.iter_mut() {
+                    ui.add(egui::TextEdit::singleline(cell).hint_text("Empty").desired_width(96.0));
+                }
+                ui.end_row();
             }
-            ui.end_row();
-        }
+        });
     });
     ui.horizontal(|ui| {
         if ui.button("+ Row").clicked() {
@@ -1273,7 +1274,7 @@ fn dlg_smartart(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ("pyramid", "Pyramid"),
             ("matrix", "Matrix"),
         ] {
-            if ui.selectable_label(kind == k, l).clicked() {
+            if ui.add(crate::widgets::choice(ui, kind == k, l)).clicked() {
                 d.fields.insert("kind".into(), k.into());
             }
         }

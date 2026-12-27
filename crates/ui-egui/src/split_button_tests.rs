@@ -104,7 +104,7 @@ fn shape_effects_opens_the_effects_menu_from_its_label_and_arrow_on_both_tabs() 
 /// Text Fill's label and chevron both open its colour menu.
 #[test]
 fn shape_format_text_fill_opens_its_colour_menu_from_its_label_and_arrow() {
-    both_halves_open_same_menu("Shape Format", "Text Fill", "More Colors… #");
+    both_halves_open_same_menu("Shape Format", "Text Fill", "More Colours… #");
 }
 
 /// The Group main area executes grouping while only its chevron opens the group menu.

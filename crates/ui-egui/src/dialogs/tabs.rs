@@ -1,6 +1,6 @@
 use super::{Dialog, SlideApp, Ui, Value, buttons, field, json, num, vec2};
 
-const TAB_KINDS: [(&str, &str); 4] = [("l", "Left"), ("ctr", "Center"), ("r", "Right"), ("dec", "Decimal")];
+const TAB_KINDS: [(&str, &str); 4] = [("l", "Left"), ("ctr", "Centre"), ("r", "Right"), ("dec", "Decimal")];
 
 /// Format › Tabs: the default spacing and the tab stops of the selected paragraphs, edited as a
 /// list (inches, as PowerPoint's dialog) and applied together with OK.

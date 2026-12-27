@@ -125,5 +125,7 @@ fn editing_chart_after_native_reopen_does_not_export_a_stale_workbook() {
     let bytes = save(&mut s, "pptx");
     let back = deckcraft_pptx::import(&bytes).expect("PPTX");
     assert_eq!(chart(&back).series[0].values[0], Some(99.0));
-    assert!(chart(&back).kept.parts.is_empty(), "stale source workbook must not be attached to edited chart data");
+    let books: Vec<_> = chart(&back).kept.parts.iter().filter(|p| p.name.contains("/embeddings/")).collect();
+    assert_eq!(books.len(), 1, "the edited chart has one workbook");
+    assert_ne!(books[0].bytes, WORKBOOK, "stale source workbook must not be attached to edited chart data");
 }

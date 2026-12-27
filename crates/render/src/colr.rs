@@ -1,5 +1,9 @@
 //! Colour glyphs (OpenType `COLR` v0 and v1, colours from `CPAL`), as colour emoji fonts draw
-//! them: layers of glyph outlines filled with solid colours or gradients.
+//! them: layers of glyph outlines filled with solid colours or gradients. Fonts that hold pictures
+//! instead (Apple Color Emoji) are drawn from those.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use deckcraft_color::Rgba;
 use deckcraft_fonts::FontFace;
@@ -7,7 +11,7 @@ use kurbo::{Affine, BezPath, Point, Rect};
 use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode, Extend, Transform};
 use skrifa::raw::types::BoundingBox;
 use skrifa::{GlyphId, MetadataProvider};
-use vello_cpu::{RenderContext, peniko};
+use vello_cpu::{Pixmap, RenderContext, peniko};
 
 /// Nesting depth of clips and layers past which a glyph opens no more (hostile fonts).
 const MAX_DEPTH: usize = 64;
@@ -20,7 +24,7 @@ const MAX_WORK: usize = 100_000;
 pub fn paint(ctx: &mut RenderContext, face: &FontFace, gid: u32, at: Affine, scale: f64, fg: Rgba, alpha: f64) -> bool {
     let Some(font) = face.skrifa() else { return false };
     let glyphs = font.color_glyphs();
-    let Some(glyph) = glyphs.get(GlyphId::new(gid)) else { return false };
+    let Some(glyph) = glyphs.get(GlyphId::new(gid)) else { return paint_bitmap(ctx, face, gid, at, scale, alpha) };
     let palette: Vec<Rgba> = font
         .color_palettes()
         .get(0)
@@ -39,6 +43,91 @@ pub fn paint(ctx: &mut RenderContext, face: &FontFace, gid: u32, at: Affine, sca
     }
     p.ctx.pop_layer();
     ok
+}
+
+/// Largest side of a bitmap glyph, in pixels: Apple's emoji are 160.
+const MAX_BITMAP_SIDE: u32 = 1024;
+/// Decoded bitmap glyphs kept, at most; a fresh start past it.
+const MAX_BITMAPS: usize = 512;
+
+/// A decoded bitmap glyph and where it goes, in font units (y down from the pen).
+type Bitmap = Option<(Arc<Pixmap>, Rect)>;
+
+/// Paint `gid` from the font's largest pictures of it (`sbix`, `CBDT`), as Apple Color Emoji and
+/// Noto Color Emoji draw theirs. False when it has none.
+fn paint_bitmap(ctx: &mut RenderContext, face: &FontFace, gid: u32, at: Affine, scale: f64, alpha: f64) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<(u32, u32), Bitmap>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let kept = cache.lock().ok().and_then(|c| c.get(&(face.id(), gid)).cloned());
+    let bitmap = kept.unwrap_or_else(|| {
+        let made = bitmap_glyph(face, gid);
+        if let Ok(mut c) = cache.lock() {
+            if c.len() >= MAX_BITMAPS {
+                c.clear();
+            }
+            c.insert((face.id(), gid), made.clone());
+        }
+        made
+    });
+    let Some((pixmap, rect)) = bitmap else { return false };
+    let (w, h) = (f64::from(pixmap.width().max(1)), f64::from(pixmap.height().max(1)));
+    let alpha = alpha.clamp(0.0, 1.0) as f32;
+    ctx.push_layer(None, None, Some(alpha), None, None);
+    ctx.set_transform(at * Affine::scale(scale));
+    ctx.set_paint(vello_cpu::Image {
+        image: vello_cpu::ImageSource::Pixmap(pixmap),
+        sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium),
+    });
+    ctx.set_paint_transform(Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(rect.width() / w, rect.height() / h));
+    ctx.fill_rect(&rect);
+    ctx.reset_paint_transform();
+    ctx.pop_layer();
+    true
+}
+
+fn bitmap_glyph(face: &FontFace, gid: u32) -> Bitmap {
+    use skrifa::bitmap::{BitmapData, BitmapStrikes, Origin};
+    let font = face.skrifa()?;
+    let g = BitmapStrikes::new(&font).glyph_for_size(skrifa::instance::Size::new(f32::from(u16::MAX)), GlyphId::new(gid))?;
+    let sized = |w: u32, h: u32| (1..=MAX_BITMAP_SIDE).contains(&w) && (1..=MAX_BITMAP_SIDE).contains(&h);
+    if !sized(g.width, g.height) {
+        return None;
+    }
+    let rgba = match g.data {
+        BitmapData::Png(png) => {
+            let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+            let mut limits = image::Limits::default();
+            (limits.max_image_width, limits.max_image_height) = (Some(MAX_BITMAP_SIDE), Some(MAX_BITMAP_SIDE));
+            limits.max_alloc = Some(16 << 20);
+            reader.limits(limits);
+            reader.decode().ok()?.to_rgba8()
+        }
+        // Premultiplied BGRA rows, as `CBDT` fonts may hold.
+        BitmapData::Bgra(rows) => {
+            let mut img = image::RgbaImage::new(g.width, g.height);
+            for (out, px) in img.pixels_mut().zip(rows.as_chunks::<4>().0) {
+                let a = px[3];
+                let straight = |c: u8| if a == 0 { 0 } else { (u32::from(c) * 255 / u32::from(a)).min(255) as u8 };
+                *out = image::Rgba([straight(px[2]), straight(px[1]), straight(px[0]), a]);
+            }
+            img
+        }
+        BitmapData::Mask(_) => return None,
+    };
+    let upem = face.upem.max(1.0);
+    let (sx, sy) = (upem / f64::from(g.ppem_x), upem / f64::from(g.ppem_y));
+    let (w, h) = (f64::from(g.width) * sx, f64::from(g.height) * sy);
+    let left = f64::from(g.bearing_x) + f64::from(g.inner_bearing_x) * sx;
+    let top = f64::from(g.bearing_y)
+        + f64::from(g.inner_bearing_y) * sy
+        + match g.placement_origin {
+            Origin::TopLeft => 0.0,
+            Origin::BottomLeft => h,
+        };
+    let rect = Rect::new(left, -top, left + w, h - top);
+    let finite = [rect.x0, rect.y0, rect.x1, rect.y1].iter().all(|v| v.is_finite());
+    (finite && rect.width() > 0.0 && rect.height() > 0.0).then_some(())?;
+    Some((crate::images::pixmap(&rgba)?, rect))
 }
 
 struct Painter<'a> {

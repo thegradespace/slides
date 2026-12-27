@@ -46,10 +46,10 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "design.themes", "Theme Gallery", [], None, "{} → themes, colour schemes, font schemes and effect schemes", always, themes),
         cmd!(
             "design.colors",
-            "Colors",
+            "Colours",
             ["Design", "Variants"],
             None,
-            "{} opens Create New Theme Colors | {name} | {colors: {dk1|lt1|dk2|lt2|accent1..6|hlink|folHlink: #RRGGBB}}",
+            "{} opens Create New Theme Colours | {name} | {colors: {dk1|lt1|dk2|lt2|accent1..6|hlink|folHlink: #RRGGBB}}",
             has_doc,
             colors
         ),
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "design.background",
             "Format Background",
-            ["Design", "Customize"],
+            ["Design", "Customise"],
             None,
             "{color? | gradient? | picture?: base64 | pattern? | style?: 1..12 | reset?, all?: bool, index?, transparency?: 0..1, pictureProps?: {tile?, offsetX?, offsetY?: pt, scaleX?, scaleY?: 0.01..10, align?, mirror?, stretch?: [l,t,r,b], rotateWithShape?}, copy?: bool}",
             has_slide,
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "design.slideSize",
             "Slide Size",
-            ["Design", "Customize"],
+            ["Design", "Customise"],
             None,
             "{preset: widescreen|standard|…, orientation?: portrait|landscape, scale?: maximize|ensureFit|none} | {w: pt, h: pt, orientation?: portrait|landscape, scale?: maximize|ensureFit|none}",
             has_doc,

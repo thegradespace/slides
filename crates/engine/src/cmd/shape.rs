@@ -281,8 +281,8 @@ fn requested_fill(s: &mut Session, p: &Value) -> Result<Option<Option<Fill>>> {
     if p.get("picture").is_some() {
         let (name, bytes) = super::insert::media_bytes(&with_param(p, "data", p.get("picture").cloned().unwrap_or_default()), "shape.fill")?;
         let ct = super::insert::content_type(&name, &bytes);
-        let media = s.edit(|doc, _| doc.add_media(&name, ct, bytes).ok_or_else(|| bad("shape.fill", NO_ID_SPACE)))?;
-        return Ok(Some(Some(Fill::Picture(PictureFill { media, ..Default::default() }))));
+        let fill = s.edit(|doc, _| super::insert::picture_fill(doc, "shape.fill", &name, ct, bytes))?;
+        return Ok(Some(Some(Fill::Picture(fill))));
     }
     Ok(None)
 }

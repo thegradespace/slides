@@ -30,9 +30,9 @@ fn undo_len(h: &Harness<'_, SlideApp>) -> usize {
 }
 
 fn open_dialog(h: &mut Harness<'_, SlideApp>) {
-    h.get_by_label("Colors").click();
+    h.get_by_label("Colours").click();
     h.run_steps(2);
-    h.get_by_label("Customize Colors…").click();
+    h.get_by_label("Customise Colours…").click();
     h.run_steps(3);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("themeColors"));
 }
@@ -53,7 +53,7 @@ fn customize_colors_opens_from_the_design_tab() {
     let _ = h.get_by_label("Save");
     let _ = h.get_by_label("Cancel");
     let save = h.get_by_label("Save").rect();
-    let win = h.get_by_role_and_label(egui::accesskit::Role::Window, "Create New Theme Colors").rect();
+    let win = h.get_by_role_and_label(egui::accesskit::Role::Window, "Create New Theme Colours").rect();
     assert!(win.contains(save.center()), "Save {save:?} is outside the dialog window {win:?}");
     h.get_by_label("Save").click();
     h.run_steps(2);
@@ -81,7 +81,7 @@ fn save_applies_the_name_and_one_colour() {
     assert_eq!(after.get(SchemeSlot::Accent1).hex(), "ABCDEF");
     assert_eq!(after.get(SchemeSlot::Dk1), before.get(SchemeSlot::Dk1));
     assert_eq!(undo_len(&h), n + 1);
-    assert_eq!(h.state().session.active().unwrap().history.undo.last().unwrap().label, "Colors");
+    assert_eq!(h.state().session.active().unwrap().history.undo.last().unwrap().label, "Colours");
 }
 
 #[test]

@@ -33,15 +33,15 @@ pub(super) fn view(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         rows(ui, |ui| {
             let mut r = app.ui.ruler;
-            if ui.checkbox(&mut r, "Ruler").changed() {
+            if crate::widgets::checkbox(ui, &mut r, "Ruler").changed() {
                 app.ui.ruler = r;
             }
             let mut g = app.ui.gridlines;
-            if ui.checkbox(&mut g, "Gridlines").changed() {
+            if crate::widgets::checkbox(ui, &mut g, "Gridlines").changed() {
                 app.ui.gridlines = g;
             }
             let mut gd = app.ui.guides;
-            if ui.checkbox(&mut gd, "Guides").changed() {
+            if crate::widgets::checkbox(ui, &mut gd, "Guides").changed() {
                 app.ui.guides = gd;
             }
         });
@@ -86,7 +86,7 @@ pub(super) fn view(app: &mut SlideApp, ui: &mut Ui) {
     });
     group(ui, |ui| {
         let gs = app.ui.grayscale;
-        if big_button_ex(ui, Icon::Grayscale, "Grayscale", true, false, gs).0.clicked() {
+        if big_button_ex(ui, Icon::Grayscale, "Greyscale", true, false, gs).0.clicked() {
             app.ui.grayscale = !gs;
         }
         let dark = app.ui.brightness == theme::Brightness::Dark;
@@ -129,7 +129,7 @@ pub(super) fn zoom_menu(app: &mut SlideApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
         for (i, label) in items.iter().enumerate() {
             let mut on = picked.contains(&i);
-            if ui.checkbox(&mut on, label).changed() {
+            if crate::widgets::checkbox(ui, &mut on, label).changed() {
                 if on {
                     picked.push(i);
                 } else {

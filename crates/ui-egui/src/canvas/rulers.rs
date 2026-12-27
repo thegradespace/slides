@@ -160,7 +160,7 @@ pub(super) fn ruler_markers(app: &mut SlideApp, ui: &mut Ui, p: &egui::Painter, 
     let mut kind: usize = ui.data(|d| d.get_temp(kind_id)).unwrap_or(0);
     let corner = Rect::from_min_size(avail.min, vec2(16.0, 16.0));
     let cr = ui.interact(corner, ui.scope_id().with("ruler_tab_selector"), Sense::click());
-    const KINDS: [(&str, &str); 4] = [("l", "Left Tab"), ("ctr", "Center Tab"), ("r", "Right Tab"), ("dec", "Decimal Tab")];
+    const KINDS: [(&str, &str); 4] = [("l", "Left Tab"), ("ctr", "Centre Tab"), ("r", "Right Tab"), ("dec", "Decimal Tab")];
     if cr.clicked() {
         kind = (kind + 1) % KINDS.len();
         ui.data_mut(|d| d.insert_temp(kind_id, kind));

@@ -15,31 +15,31 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             let flags = tbl.as_ref().map(|t| (t.first_row, t.last_row, t.band_row, t.first_col, t.last_col, t.band_col)).unwrap_or_default();
             ui.horizontal(|ui| {
                 let mut a = flags.0;
-                if ui.checkbox(&mut a, "Header Row").changed() {
+                if crate::widgets::checkbox(ui, &mut a, "Header Row").changed() {
                     run(app, "table.options", json!({"headerRow": a}));
                 }
                 let mut d = flags.3;
-                if ui.checkbox(&mut d, "First Column").changed() {
+                if crate::widgets::checkbox(ui, &mut d, "First Column").changed() {
                     run(app, "table.options", json!({"firstColumn": d}));
                 }
             });
             ui.horizontal(|ui| {
                 let mut b = flags.1;
-                if ui.checkbox(&mut b, "Total Row").changed() {
+                if crate::widgets::checkbox(ui, &mut b, "Total Row").changed() {
                     run(app, "table.options", json!({"totalRow": b}));
                 }
                 let mut e = flags.4;
-                if ui.checkbox(&mut e, "Last Column").changed() {
+                if crate::widgets::checkbox(ui, &mut e, "Last Column").changed() {
                     run(app, "table.options", json!({"lastColumn": e}));
                 }
             });
             ui.horizontal(|ui| {
                 let mut c = flags.2;
-                if ui.checkbox(&mut c, "Banded Rows").changed() {
+                if crate::widgets::checkbox(ui, &mut c, "Banded Rows").changed() {
                     run(app, "table.options", json!({"bandedRows": c}));
                 }
                 let mut f = flags.5;
-                if ui.checkbox(&mut f, "Banded Columns").changed() {
+                if crate::widgets::checkbox(ui, &mut f, "Banded Columns").changed() {
                     run(app, "table.options", json!({"bandedColumns": f}));
                 }
             });
@@ -121,7 +121,7 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             ui.menu_button("Pen Weight", |ui| {
                 for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
                     let cur = app.table_pen.get("width").and_then(Value::as_f64) == Some(w);
-                    if ui.radio(cur, format!("{w} pt")).clicked() {
+                    if crate::widgets::radio(ui, cur, format!("{w} pt")).clicked() {
                         app.table_pen["width"] = json!(w);
                     }
                 }
@@ -129,12 +129,12 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             ui.menu_button("Pen Style", |ui| {
                 for (l, d) in [("Solid", "solid"), ("Dash", "dash"), ("Dot", "sysDot"), ("Dash Dot", "dashDot"), ("Long Dash", "lgDash")] {
                     let cur = app.table_pen.get("dash").and_then(Value::as_str).unwrap_or("solid") == d;
-                    if ui.radio(cur, l).clicked() {
+                    if crate::widgets::radio(ui, cur, l).clicked() {
                         app.table_pen["dash"] = json!(d);
                     }
                 }
             });
-            ui.menu_button("Pen Color", |ui| {
+            ui.menu_button("Pen Colour", |ui| {
                 let sc = scheme(app);
                 if let Some(Some(c)) = widgets::color_grid(ui, &sc, None) {
                     app.table_pen["color"] = cref_param(&c);
@@ -215,11 +215,11 @@ pub(super) fn table_layout(app: &mut SlideApp, ui: &mut Ui) {
         rows(ui, |ui| {
             ui.horizontal(|ui| {
                 toggle(app, ui, Icon::AlignLeft, "Align Left", "format.alignLeft", false);
-                toggle(app, ui, Icon::AlignCenter, "Center", "format.alignCenter", false);
+                toggle(app, ui, Icon::AlignCenter, "Centre", "format.alignCenter", false);
                 toggle(app, ui, Icon::AlignRight, "Align Right", "format.alignRight", false);
             });
             ui.horizontal(|ui| {
-                for (l, a) in [("Top", "top"), ("Center", "middle"), ("Bottom", "bottom")] {
+                for (l, a) in [("Top", "top"), ("Centre", "middle"), ("Bottom", "bottom")] {
                     if ui.small_button(l).on_hover_text(format!("Align text to the {l} of the cell").to_lowercase()).clicked() {
                         run(app, "table.cellAlign", json!({"anchor": a}));
                     }

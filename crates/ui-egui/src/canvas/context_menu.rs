@@ -43,7 +43,7 @@ fn edit_points_menu(app: &mut SlideApp, ui: &mut egui::Ui, sh: &deckcraft_model:
     if let Some((path, index)) = app.session.tool.edit_segment {
         let cur = deckcraft_engine::cmd::points::segment_kind_of(sh, path, index);
         for (l, k) in [("Straight Segment", "straight"), ("Curved Segment", "curved")] {
-            if ui.radio(cur == Some(k), l).clicked() {
+            if crate::widgets::radio(ui, cur == Some(k), l).clicked() {
                 let _ = app.run("shape.segmentType", json!({"path": path, "segment": index, "type": k}));
                 ui.close();
             }
@@ -75,7 +75,7 @@ fn edit_points_menu(app: &mut SlideApp, ui: &mut egui::Ui, sh: &deckcraft_model:
     } else if let Some((path, index)) = app.session.tool.edit_vertex {
         let cur = deckcraft_engine::cmd::points::kind_of(sh, path, index);
         for (l, k) in [("Smooth Point", "smooth"), ("Straight Point", "straight"), ("Corner Point", "corner")] {
-            if ui.radio(cur == Some(k), l).clicked() {
+            if crate::widgets::radio(ui, cur == Some(k), l).clicked() {
                 let _ = app.run("shape.pointType", json!({"path": path, "index": index, "type": k}));
                 ui.close();
             }
@@ -276,7 +276,7 @@ fn slide_items(app: &mut SlideApp, ui: &mut egui::Ui) {
     });
     ui.menu_button("Grid and Guides", |ui| {
         let mut on = app.ui.guides;
-        if ui.checkbox(&mut on, "Guides").clicked() {
+        if crate::widgets::checkbox(ui, &mut on, "Guides").clicked() {
             let _ = app.run("view.guides", json!({"on": on}));
         }
         for (label, vertical) in [("Add Vertical Guide", true), ("Add Horizontal Guide", false)] {

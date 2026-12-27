@@ -54,13 +54,13 @@ fn pick_hex(h: &mut Harness<'static, SlideApp>, button: &str, hex: &str) {
     }
     h.run_steps(2);
     // The hex field is the text input on the "More Colors… #" label's row, to its right.
-    let label = h.get_by_label("More Colors… #").rect();
+    let label = h.get_by_label("More Colours… #").rect();
     let field = h
         .get_all_by_role(egui::accesskit::Role::TextInput)
         .filter(|n| n.rect().min.x >= label.max.x - 1.0 && (n.rect().center().y - label.center().y).abs() < 6.0)
         .map(|n| n.rect().center())
         .next()
-        .expect("the More Colors hex field");
+        .expect("the More Colours hex field");
     for pressed in [true, false] {
         h.input_mut().events.push(Event::PointerButton { pos: field, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
         h.run_steps(2);

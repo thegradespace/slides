@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "picture.recolor",
             "Recolor",
-            ["Picture Format", "Adjust", "Color"],
+            ["Picture Format", "Adjust", "Colour"],
             None,
             "{preset: none|grayscale|sepia|washout|bw25|bw50|bw75|accent1Dark…accent6Dark|accent1Light…accent6Light|tx2Dark|tx2Light (see picture.recolors), ids?}",
             has_selection,
@@ -25,8 +25,8 @@ pub fn specs() -> Vec<CommandSpec> {
         ))),
         cmd!(
             "picture.transparentColor",
-            "Set Transparent Color",
-            ["Picture Format", "Adjust", "Color"],
+            "Set Transparent Colour",
+            ["Picture Format", "Adjust", "Colour"],
             None,
             "{color: #RRGGBB | at: [x, y] | none: true, ids?} (pixels of that colour become transparent; `at` takes the colour of the picture's own pixel under that slide point, as a click does in PowerPoint)",
             has_selection,
@@ -36,20 +36,20 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 const ACCENTS: [(&str, &str, SchemeSlot); 7] = [
-    ("tx2", "Text color 2", SchemeSlot::Dk2),
-    ("accent1", "Accent color 1", SchemeSlot::Accent1),
-    ("accent2", "Accent color 2", SchemeSlot::Accent2),
-    ("accent3", "Accent color 3", SchemeSlot::Accent3),
-    ("accent4", "Accent color 4", SchemeSlot::Accent4),
-    ("accent5", "Accent color 5", SchemeSlot::Accent5),
-    ("accent6", "Accent color 6", SchemeSlot::Accent6),
+    ("tx2", "Text colour 2", SchemeSlot::Dk2),
+    ("accent1", "Accent colour 1", SchemeSlot::Accent1),
+    ("accent2", "Accent colour 2", SchemeSlot::Accent2),
+    ("accent3", "Accent colour 3", SchemeSlot::Accent3),
+    ("accent4", "Accent colour 4", SchemeSlot::Accent4),
+    ("accent5", "Accent colour 5", SchemeSlot::Accent5),
+    ("accent6", "Accent colour 6", SchemeSlot::Accent6),
 ];
 
 /// (id, label), in PowerPoint's gallery order: colour modes, then dark and light variations.
 pub fn presets() -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = [
         ("none", "No Recolor"),
-        ("grayscale", "Grayscale"),
+        ("grayscale", "Greyscale"),
         ("sepia", "Sepia"),
         ("washout", "Washout"),
         ("bw25", "Black and White: 25%"),

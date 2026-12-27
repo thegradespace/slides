@@ -114,7 +114,7 @@ fn begin(app: &mut SlideApp, pick: Pick) {
     app.eyedropper = Some(State { pick, slide, image });
     app.set_status(match pick {
         Pick::Menu(_) => "Eyedropper: click the slide (Esc cancels)",
-        Pick::TransparentColor => "Set Transparent Color: click the colour in the picture (Esc cancels)",
+        Pick::TransparentColor => "Set Transparent Colour: click the colour in the picture (Esc cancels)",
     });
 }
 

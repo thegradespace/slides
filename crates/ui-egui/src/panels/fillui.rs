@@ -100,7 +100,7 @@ fn paint_bar(ui: &Ui, r: Rect, g: &Gradient, sc: &ColorScheme) {
 const DIRECTIONS_LINEAR: [(&str, f64); 8] =
     [("→", 0.0), ("↘", 45.0), ("↓", 90.0), ("↙", 135.0), ("←", 180.0), ("↖", 225.0), ("↑", 270.0), ("↗", 315.0)];
 const DIRECTIONS_PATH: [(&str, [f64; 4]); 5] = [
-    ("From center", [0.5, 0.5, 0.5, 0.5]),
+    ("From centre", [0.5, 0.5, 0.5, 0.5]),
     ("From top left", [0.0, 0.0, 1.0, 1.0]),
     ("From top right", [1.0, 0.0, 0.0, 1.0]),
     ("From bottom left", [0.0, 1.0, 1.0, 0.0]),
@@ -289,11 +289,11 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
     // The selected stop.
     if let Some(s) = g.stops.get(sel) {
         ui.horizontal(|ui| {
-            ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Color"));
+            ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Colour"));
             let (sw, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
             ui.painter().rect(sw, CornerRadius::same(3), c32(&s.color, sc), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             let r = widgets::drop_button(ui, "", vec2(24.0, 20.0), true);
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop color"));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop colour"));
             let mut popup = widgets::color_popup(&r);
             if open_color {
                 popup = popup.open_memory(egui::SetOpenCommand::Bool(true));
@@ -513,7 +513,7 @@ pub fn pattern_editor(ui: &mut Ui, pt: &PatternFill, sc: &ColorScheme) -> Option
             let (sw, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
             ui.painter().rect(sw, CornerRadius::same(3), c32(cur, sc), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             let r = widgets::drop_button(ui, "", vec2(24.0, 20.0), true);
-            let name = format!("{label} color");
+            let name = format!("{label} colour");
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             widgets::color_popup(&r).show(|ui| {
                 if let Some(Some(c)) = widgets::color_grid(ui, sc, None) {
@@ -560,7 +560,7 @@ mod tests {
             (start, false),
         );
         h.run_steps(3);
-        assert!(h.query_by_label("Theme Colors").is_none(), "the menu starts closed");
+        assert!(h.query_by_label("Theme Colours").is_none(), "the menu starts closed");
         let stop = h.get_by_label("Gradient stop 2").rect().center();
         h.hover_at(stop);
         h.run_steps(1);
@@ -571,7 +571,7 @@ mod tests {
             }
         }
         h.run_steps(2);
-        assert!(h.query_by_label("Theme Colors").is_some(), "the colour menu opened");
+        assert!(h.query_by_label("Theme Colours").is_some(), "the colour menu opened");
         h.get_by_label(SchemeSlot::Accent6.label()).click();
         h.run_steps(2);
         let g = &h.state().0;

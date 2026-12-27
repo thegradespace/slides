@@ -8,15 +8,55 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
     crate::file_access::check_read(path)?;
-    let meta = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+    let meta = std::fs::metadata(path).map_err(|e| cant_open(path, &e))?;
     if !meta.is_file() {
-        return Err(format!("{path}: not a regular file"));
+        return Err(format!("We can't open '{path}': it is a folder or something else that isn't a file."));
     }
     const MAX_FILE_SIZE: u64 = 2 << 30; // 2 GiB
     if meta.len() > MAX_FILE_SIZE {
-        return Err(format!("{path}: file size {} exceeds 2 GiB limit", meta.len()));
+        return Err(format!("We can't open '{path}': it is larger than 2 GB, the most Gradespace Slides can open."));
     }
-    std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+    std::fs::read(path).map_err(|e| cant_open(path, &e))
+}
+
+/// Why a file couldn't be opened, and what to do about it.
+#[cfg(not(target_arch = "wasm32"))]
+fn cant_open(path: &str, e: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::NotFound => format!("We can't find '{path}'. It may have been moved, renamed or deleted."),
+        ErrorKind::PermissionDenied => {
+            format!("We can't open '{path}': you don't have permission to read it. Ask the person who owns it, or change its permissions.")
+        }
+        _ => format!("We can't open '{path}': {}.", plain_reason(e)),
+    }
+}
+
+/// Why a file couldn't be saved, and what to do about it. The presentation itself is still open.
+#[cfg(not(target_arch = "wasm32"))]
+fn cant_save(path: &str, e: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::NotFound => format!("We can't save '{path}': its folder isn't there any more. Save the presentation in another folder."),
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+            format!(
+                "We can't save '{path}': you don't have permission to change that folder. Save the presentation somewhere else, such as Documents."
+            )
+        }
+        ErrorKind::StorageFull => {
+            format!("We can't save '{path}': the disk is full. Free some space, then save again. Your changes are still here.")
+        }
+        _ => format!("We can't save '{path}': {}. Your changes are still here.", plain_reason(e)),
+    }
+}
+
+/// The system's reason without its number: "Input/output error (os error 5)" says "input/output error".
+#[cfg(not(target_arch = "wasm32"))]
+fn plain_reason(e: &std::io::Error) -> String {
+    let text = e.to_string();
+    let text = text.split(" (os error").next().unwrap_or(&text).trim_end_matches('.');
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |c| c.to_lowercase().chain(letters).collect())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -35,7 +75,7 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     crate::file_access::check_write(path)?;
-    let err = |e: std::io::Error| format!("{path}: {e}");
+    let err = |e: std::io::Error| cant_save(path, &e);
 
     let target_path = match std::fs::canonicalize(path) {
         Ok(canonical) => canonical,

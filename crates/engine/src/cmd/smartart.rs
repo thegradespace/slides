@@ -99,11 +99,11 @@ pub const STYLES: [(&str, &str); 9] = [
 ];
 /// Change Colors.
 pub const COLORS: [(&str, &str); 17] = [
-    ("colorful", "Colorful"),
-    ("range23", "Colorful Range - Accent Colors 2 to 3"),
-    ("range34", "Colorful Range - Accent Colors 3 to 4"),
-    ("range45", "Colorful Range - Accent Colors 4 to 5"),
-    ("range56", "Colorful Range - Accent Colors 5 to 6"),
+    ("colorful", "Colourful"),
+    ("range23", "Colourful Range - Accent Colours 2 to 3"),
+    ("range34", "Colourful Range - Accent Colours 3 to 4"),
+    ("range45", "Colourful Range - Accent Colours 4 to 5"),
+    ("range56", "Colourful Range - Accent Colours 5 to 6"),
     ("accent1", "Accent 1"),
     ("accent2", "Accent 2"),
     ("accent3", "Accent 3"),
@@ -269,7 +269,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.colors",
-            "Change Colors",
+            "Change Colours",
             ["Diagram Design", "Diagram Styles"],
             None,
             "{id?, colors: colorful|range23|range34|range45|range56|accent1|…|accent6|accent1Grad|…|accent6Grad}",

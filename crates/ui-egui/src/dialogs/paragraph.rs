@@ -67,7 +67,7 @@ pub(super) fn paragraph_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
             "align",
             &[
                 ("left", "Left"),
-                ("center", "Center"),
+                ("center", "Centre"),
                 ("right", "Right"),
                 ("justify", "Justify"),
                 ("justLow", "Justify low"),

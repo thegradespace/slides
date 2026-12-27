@@ -12,6 +12,7 @@ pub mod bidi;
 pub mod chart;
 pub mod defaults;
 pub mod edit;
+pub mod home;
 pub use craft_drawingml::numfmt;
 pub mod resolve;
 pub mod style;

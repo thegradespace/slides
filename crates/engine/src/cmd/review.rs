@@ -333,7 +333,7 @@ const COMMON: &[&str] = &[
     "wierd",
 ];
 
-/// The language a check uses: the `lang` parameter, else the first run that says, else US English.
+/// The language a check uses: the `lang` parameter, else the first run that says, else the computer's.
 fn check_lang(doc: &deckcraft_model::Presentation, p: &Value) -> String {
     if let Some(l) = str_param(p, "lang") {
         return l.to_string();
@@ -348,7 +348,7 @@ fn check_lang(doc: &deckcraft_model::Presentation, p: &Value) -> String {
             }
         });
     }
-    found.unwrap_or_else(|| "en-US".into())
+    found.unwrap_or_else(deckcraft_model::home::lang)
 }
 
 fn spelling(s: &mut Session, p: &Value) -> Result<Value> {
@@ -567,11 +567,11 @@ fn walk_text_mut(shapes: &mut [deckcraft_model::Shape], depth: usize, f: &mut dy
 fn dictionary_info(s: &mut Session, p: &Value) -> Result<Value> {
     let lang = match s.doc() {
         Ok(st) => check_lang(&st.doc, p),
-        Err(_) => str_param(p, "lang").unwrap_or("en-US").to_string(),
+        Err(_) => str_param(p, "lang").map_or_else(deckcraft_model::home::lang, str::to_owned),
     };
     let dirs = crate::spell::search_dirs();
-    let found = crate::spell::find_in(&dirs, &lang).map(|(a, _)| a.with_extension("").display().to_string());
     let available = crate::spell::dictionary(&lang).is_some();
+    let found = crate::spell::installed(&lang).map(|(a, _)| a.with_extension("").display().to_string());
     Ok(json!({"lang": lang, "available": available, "found": found, "folders": dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>()}))
 }
 

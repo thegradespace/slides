@@ -31,7 +31,7 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
                 }
             }
         });
-        let r = big_button(ui, Icon::ColorAdjust, "Color", true);
+        let r = big_button(ui, Icon::ColorAdjust, "Colour", true);
         egui::Popup::menu(&r).show(|ui| {
             for s in [0.0, 0.33, 0.66, 1.0, 1.5, 2.0, 3.0] {
                 if ui.button(format!("Saturation {}%", (s * 100.0) as i32)).clicked() {
@@ -61,7 +61,7 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
             ui.separator();
             // As in PowerPoint, the pointer picks the colour in the picture itself: a colour
             // chosen from a grid almost never matches a photo's pixels.
-            if ui.button("Set Transparent Color").on_hover_text("Click a colour in the picture to make it transparent").clicked() {
+            if ui.button("Set Transparent Colour").on_hover_text("Click a colour in the picture to make it transparent").clicked() {
                 crate::eyedropper::request_transparent_color(ui.ctx());
                 ui.close();
             }
@@ -291,8 +291,8 @@ fn compress_menu(app: &mut SlideApp, ui: &mut Ui) {
     let id = egui::Id::unique("compress_pictures_opts");
     let (mut ppi, mut only_selected, mut delete_cropped): (u32, bool, bool) = ui.data_mut(|d| d.get_temp(id).unwrap_or((220, true, true)));
     ui.label(egui::RichText::new("Compression options").strong());
-    ui.checkbox(&mut only_selected, "Apply only to this picture");
-    ui.checkbox(&mut delete_cropped, "Delete cropped areas of pictures");
+    crate::widgets::checkbox(ui, &mut only_selected, "Apply only to this picture");
+    crate::widgets::checkbox(ui, &mut delete_cropped, "Delete cropped areas of pictures");
     ui.separator();
     ui.label(egui::RichText::new("Resolution").strong());
     for (v, label) in [

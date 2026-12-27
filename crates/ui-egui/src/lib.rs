@@ -43,6 +43,9 @@ pub mod os_window;
 pub mod poll_results;
 pub mod presenter;
 pub mod ribbon;
+pub use deckcraft_geom::Unit;
+pub use deckcraft_model::home;
+
 pub mod settings;
 pub mod show;
 pub mod sorter;
@@ -136,7 +139,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         None,
         "{on?: bool, value?: system|light|dark}: with no params, toggles between Light and Dark; `on` sets Dark or Light; `value` sets the interface theme, `system` following the system's appearance",
     ),
-    ("view.grayscale", "Grayscale", None, "{on?: bool}"),
+    ("view.grayscale", "Greyscale", None, "{on?: bool}"),
     ("view.newWindow", "New Window", None, "{on?: bool, slide?: index, delta?: int}"),
     ("show.start", "Slide Show", Some("F5"), "{from?: index, custom?: name}"),
     (
@@ -508,6 +511,8 @@ mod ime_tests;
 mod last_color_tests;
 #[cfg(test)]
 mod live_poll_tests;
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod presenter_tests;
 #[cfg(test)]

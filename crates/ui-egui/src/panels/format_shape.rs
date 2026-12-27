@@ -54,7 +54,7 @@ fn effects_tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape) {
     }
     let shadow = fx.inner_shadow.as_ref().or(fx.outer_shadow.as_ref());
     if let Some(sw) = shadow {
-        color_button(app, ui, "Color", None, |c| ("shape.effects".into(), json!({"shadowProps": {"color": c.as_ref().map(cref_param)}})));
+        color_button(app, ui, "Colour", None, |c| ("shape.effects".into(), json!({"shadowProps": {"color": c.as_ref().map(cref_param)}})));
         fx_slider(
             app,
             ui,
@@ -106,7 +106,7 @@ fn effects_tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape) {
     }
     fx_slider(app, ui, ("glow", sh.id.0, "r"), "Size", radius, 0.0..=150.0, " pt", "glowProps", "radius", 1.0);
     if let Some(g) = &fx.glow {
-        color_button(app, ui, "Color", None, |c| ("shape.effects".into(), json!({"glowProps": {"color": c.as_ref().map(cref_param)}})));
+        color_button(app, ui, "Colour", None, |c| ("shape.effects".into(), json!({"glowProps": {"color": c.as_ref().map(cref_param)}})));
         fx_slider(
             app,
             ui,
@@ -209,7 +209,7 @@ fn size_tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape, x: dec
             })
         });
     }
-    if ui.checkbox(&mut lock, "Lock aspect ratio").changed() {
+    if crate::widgets::checkbox(ui, &mut lock, "Lock aspect ratio").changed() {
         ui.data_mut(|d| d.insert_temp(lock_id, lock));
     }
     ui.add_space(6.0);
@@ -218,9 +218,9 @@ fn size_tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape, x: dec
         ui.horizontal(|ui| {
             ui.add_sized(vec2(90.0, 20.0), egui::Label::new("From"));
             let combo =
-                egui::ComboBox::from_id_salt("fmt-origin").selected_text(if center { "Center" } else { "Top Left Corner" }).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("fmt-origin").selected_text(if center { "Centre" } else { "Top Left Corner" }).show_ui(ui, |ui| {
                     ui.selectable_value(&mut center, false, "Top Left Corner");
-                    ui.selectable_value(&mut center, true, "Center");
+                    ui.selectable_value(&mut center, true, "Centre");
                 });
             combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "From"));
         })
@@ -273,7 +273,7 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
         "size" => size_tab(app, ui, &sh, x, single, uid),
         "text" => {
             ui.label(egui::RichText::new("Text Fill").font(theme::bold(13.0)));
-            color_button(app, ui, "Color", None, |c| match c {
+            color_button(app, ui, "Colour", None, |c| match c {
                 Some(c) => ("format.color".into(), json!({"color": cref_param(&c)})),
                 None => ("format.color".into(), json!({"color": "tx1"})),
             });
@@ -297,7 +297,7 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
             });
             let wrap = sh.text.as_ref().and_then(|t| t.body.wrap).unwrap_or(true);
             let mut w = wrap;
-            if ui.checkbox(&mut w, "Wrap text in shape").changed() {
+            if crate::widgets::checkbox(ui, &mut w, "Wrap text in shape").changed() {
                 run(app, "format.wrap", json!({"on": w}));
             }
             ui.label("Margins (pt)");
@@ -378,7 +378,7 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
                 if k == "background" && !background_ok {
                     continue;
                 }
-                if ui.radio(kind == k, l).clicked() {
+                if crate::widgets::radio(ui, kind == k, l).clicked() {
                     match k {
                         "none" => run(app, "shape.fill", json!({"none": true})),
                         "solid" => run(app, "shape.fill", json!({"color": "accent1"})),
@@ -398,7 +398,7 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
             // gradient takes its colors from its stops, and a pattern takes them from its Foreground
             // and Background menus below.
             if matches!(kind, "solid" | "auto") {
-                color_button(app, ui, "Color", Some("No Fill"), |c| match c {
+                color_button(app, ui, "Colour", Some("No Fill"), |c| match c {
                     Some(c) => ("shape.fill".into(), json!({"color": cref_param(&c)})),
                     None => ("shape.fill".into(), json!({"none": true})),
                 });
@@ -441,7 +441,7 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
                     run(app, "shape.fill", json!({"gradient": crate::fillui::gradient_json(&ng)}));
                 }
                 let mut rot = g.rotate_with_shape;
-                if ui.checkbox(&mut rot, "Rotate with shape").changed() {
+                if crate::widgets::checkbox(ui, &mut rot, "Rotate with shape").changed() {
                     let ng = deckcraft_model::style::Gradient { rotate_with_shape: rot, ..g.clone() };
                     run(app, "shape.fill", json!({"gradient": crate::fillui::gradient_json(&ng)}));
                 }
@@ -454,16 +454,16 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
             ui.add_space(8.0);
             ui.label(egui::RichText::new("Line").font(theme::bold(13.0)));
             let none = matches!(sh.line.as_ref().and_then(|l| l.fill.as_ref()), Some(Fill::None));
-            if ui.radio(none, "No line").clicked() {
+            if crate::widgets::radio(ui, none, "No line").clicked() {
                 run(app, "shape.line", json!({"none": true}));
             }
-            if ui.radio(!none && sh.line.is_some(), "Solid line").clicked() {
+            if crate::widgets::radio(ui, !none && sh.line.is_some(), "Solid line").clicked() {
                 run(app, "shape.line", json!({"color": "tx1", "width": 1}));
             }
-            if ui.radio(sh.line.is_none(), "Automatic").clicked() {
+            if crate::widgets::radio(ui, sh.line.is_none(), "Automatic").clicked() {
                 run(app, "shape.line", json!({"reset": true}));
             }
-            color_button(app, ui, "Color", Some("No Outline"), |c| match c {
+            color_button(app, ui, "Colour", Some("No Outline"), |c| match c {
                 Some(c) => ("shape.line".into(), json!({"color": cref_param(&c)})),
                 None => ("shape.line".into(), json!({"none": true})),
             });
@@ -628,7 +628,7 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, id: u32, pf: &deckcraft
         }
     });
     let mut tile = matches!(pf.mode, PictureMode::Tile { .. });
-    if ui.checkbox(&mut tile, "Tile picture as texture").changed() {
+    if crate::widgets::checkbox(ui, &mut tile, "Tile picture as texture").changed() {
         run(app, "shape.fill", json!({"pictureProps": {"tile": tile}}));
     }
     match &pf.mode {
@@ -642,7 +642,7 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, id: u32, pf: &deckcraft
                 ("t", "Top"),
                 ("tr", "Top right"),
                 ("l", "Left"),
-                ("ctr", "Center"),
+                ("ctr", "Centre"),
                 ("r", "Right"),
                 ("bl", "Bottom left"),
                 ("b", "Bottom"),
@@ -680,7 +680,7 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, id: u32, pf: &deckcraft
         }
     }
     let mut rot = !pf.upright;
-    if ui.checkbox(&mut rot, "Rotate with shape").changed() {
+    if crate::widgets::checkbox(ui, &mut rot, "Rotate with shape").changed() {
         run(app, "shape.fill", json!({"pictureProps": {"rotateWithShape": rot}}));
     }
 }

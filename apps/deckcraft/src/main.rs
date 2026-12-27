@@ -96,6 +96,15 @@ impl eframe::App for App {
     }
 }
 
+/// The computer's language and country: on a Mac the region in System Settings, which is not the
+/// language's (a Mac in American English can be in the UK).
+fn system_locale() -> String {
+    #[cfg(target_os = "macos")]
+    return objc2_foundation::NSLocale::currentLocale().localeIdentifier().to_string();
+    #[cfg(not(target_os = "macos"))]
+    ["LC_ALL", "LC_TIME", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
+}
+
 fn load_prefs(app: &mut SlideApp) {
     // Gradespace Slides: My templates live in `Templates` beside the settings.
     deckcraft_engine::cmd::my_templates::set_folder(app_dirs::config_dir().map(|d| d.join("Templates")));
@@ -107,8 +116,11 @@ fn load_prefs(app: &mut SlideApp) {
     if let Some(ui) = ui {
         app.ui = ui;
     }
-    if let Some(prefs) = prefs {
-        app.session.prefs = prefs;
+    match prefs {
+        Some(prefs) => app.session.prefs = prefs,
+        // The first run: the units of the country the computer is in.
+        None if deckcraft_ui_egui::home::metric() => app.session.prefs.units = deckcraft_ui_egui::Unit::Centimeters,
+        None => {}
     }
 }
 
@@ -132,7 +144,7 @@ fn services(native_wayland: bool) -> Services {
         pick_open: Some(Box::new(|purpose: &str| {
             let d = rfd::FileDialog::new();
             let d = match purpose {
-                "picture" => d.add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"]),
+                "picture" => d.add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg"]),
                 "audio" => d.add_filter(
                     "Audio",
                     &["wav", "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc", "caf", "wma", "weba", "mka"],
@@ -423,6 +435,9 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             deckcraft_ui_egui::framework::install(&cc.egui_ctx, x11)?;
             deckcraft_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
+            if std::env::var_os("DECKCRAFT_NO_PREFS").is_none() {
+                deckcraft_ui_egui::home::set_locale(&system_locale());
+            }
             let mut app = SlideApp::new(Session::new(), services);
             // Presenter View asks winit how many displays there are when a show starts.
             #[cfg(all(unix, not(target_os = "macos")))]

@@ -483,6 +483,10 @@ impl SlideApp {
                 match self.session.execute("file.saveAs", &json!({"path": path})) {
                     // Save asked something first: nothing is written yet.
                     Ok(r) if r.get("saved") == Some(&json!(false)) => {}
+                    // Text, a PDF or a picture: the slides themselves are not in it.
+                    Ok(r) if r.get("copy") == Some(&json!(true)) => {
+                        self.set_status(format!("Made a copy: {path}. Save the presentation as .pptx or .deckcraft to keep the slides."));
+                    }
                     Ok(_) => {
                         self.set_status(format!("Saved {path}"));
                         self.ui.recent.retain(|p| *p != path);
@@ -526,6 +530,8 @@ impl SlideApp {
             match self.session.execute("file.save", &json!({})) {
                 // Save asked something first: nothing is written yet.
                 Ok(r) if r.get("saved") == Some(&json!(false)) => {}
+                // It was opened from a text file, which can't hold the slides.
+                Ok(r) if r.get("copy") == Some(&json!(true)) => self.save_as_dialog("deckcraft"),
                 Ok(_) => self.set_status("Saved"),
                 Err(e) => self.set_status(e.to_string()),
             }

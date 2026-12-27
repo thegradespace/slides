@@ -490,3 +490,27 @@ fn names_are_called_deleted_only_when_the_server_says_so() {
         assert_eq!(said.contains("still on the polls server"), down, "{said}");
     }
 }
+
+/// Presenter view with a poll put back after a restart, then the names on the scoreboard: pictures
+/// to look at, as in `picture_tests`.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_presenter_view() {
+    let Ok(dir) = std::env::var("GS_PICTURES") else { return };
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = quiz_show();
+    h.state_mut().show.as_mut().unwrap().presenter = true;
+    press_v(&mut h);
+    fake.vote(0);
+    fake.0.lock().unwrap().scores =
+        ["Ada", "Ben"].iter().zip([3, 1]).map(|(n, points)| deckcraft_polls::Score { name: (*n).into(), points }).collect();
+    h.state_mut().polls.step_all();
+    fake.0.lock().unwrap().lost = true;
+    h.state_mut().polls.step_all();
+    h.run_steps(4);
+    h.render().expect("render").save(format!("{dir}/presenter-notice.png")).unwrap();
+    next_slide(&mut h);
+    next_slide(&mut h);
+    h.run_steps(4);
+    h.render().expect("render").save(format!("{dir}/presenter-names.png")).unwrap();
+}

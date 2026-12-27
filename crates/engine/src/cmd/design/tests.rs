@@ -92,7 +92,7 @@ fn colors_dialog_apply_and_reject() {
     assert_eq!(scheme(&s).name, "Harbor");
     assert_eq!(scheme(&s).get(SchemeSlot::Accent1), harbor.get(SchemeSlot::Accent1));
     assert_eq!(undo_len(&s), n + 1);
-    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label, "Colors");
+    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label, "Colours");
     s.execute("design.colors", &json!({"name": "Harbor"})).unwrap();
     assert_eq!(undo_len(&s), n + 1, "the same scheme is not an undo step");
     colors_dialog_rejects(&mut s, n, &harbor);

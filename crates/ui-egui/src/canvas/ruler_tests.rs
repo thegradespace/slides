@@ -148,7 +148,7 @@ fn tabs_dialog_sets_clears_and_applies_on_ok() {
     d.fields.insert("newpos".into(), "2".into());
     d.fields.insert("default".into(), "0.5".into());
     h.run_steps(1);
-    h.get_by_label("Center").click();
+    h.get_by_label("Centre").click();
     h.run_steps(2);
     h.get_by_label("Set").click();
     h.run_steps(2);

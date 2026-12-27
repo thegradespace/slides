@@ -57,7 +57,7 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
             &[("none", "None"), ("sng", "Single"), ("dbl", "Double"), ("heavy", "Heavy"), ("dotted", "Dotted"), ("dash", "Dash"), ("wavy", "Wavy")],
         );
         ui.add_space(8.0);
-        let _ = labeled_text(ui, d, "Color", "color", 110.0);
+        let _ = labeled_text(ui, d, "Colour", "color", 110.0);
     });
     ui.horizontal(|ui| {
         ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Strikethrough"));

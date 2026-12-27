@@ -43,7 +43,7 @@ pub const STYLES: [(&str, &str); 24] = [
     ("simpleFrameBlack", "Simple Frame, Black"),
     ("beveledOvalBlack", "Beveled Oval, Black"),
     ("compoundFrameBlack", "Compound Frame, Black"),
-    ("centerShadowRectangle", "Center Shadow Rectangle"),
+    ("centerShadowRectangle", "Centre Shadow Rectangle"),
     ("softEdgeOval", "Soft Edge Oval"),
     ("reflectedRoundedRectangle", "Reflected Rounded Rectangle"),
     ("reflectedBevelWhite", "Reflected Bevel, White"),

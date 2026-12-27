@@ -993,7 +993,7 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
             }
             ctx.set_paint(color(col, 0.85));
             ctx.fill_path(&a);
-        } else if kind != ChartType::Scatter {
+        } else if kind != ChartType::Scatter || s.smooth || s.line.as_ref().is_some_and(|l| !matches!(l.fill, Some(deckcraft_model::Fill::None))) {
             let lw = s.line.as_ref().and_then(|l| l.width).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(2.25).clamp(0.25, 20.0);
             ctx.set_paint(color(col, 1.0));
             ctx.set_stroke(kurbo::Stroke::new(lw).with_join(kurbo::Join::Round).with_caps(kurbo::Cap::Round));

@@ -1,6 +1,6 @@
 use super::{
-    Arc, BTreeSet, Background, Fill, NO_ID_SPACE, Presentation, Result, Session, Target, Value, bad, bool_or, bool_param, color_param, color_value,
-    f64_param, ok, opt_usize_param, usize_param, with_param,
+    Arc, BTreeSet, Background, Fill, Presentation, Result, Session, Target, Value, bad, bool_or, bool_param, color_param, color_value, f64_param, ok,
+    opt_usize_param, usize_param, with_param,
 };
 
 pub(super) fn background(s: &mut Session, p: &Value) -> Result<Value> {
@@ -46,8 +46,7 @@ pub(super) fn background(s: &mut Session, p: &Value) -> Result<Value> {
         let (name, bytes) =
             crate::cmd::insert::media_bytes(&with_param(p, "data", p.get("picture").cloned().unwrap_or_default()), "design.background")?;
         let ct = crate::cmd::insert::content_type(&name, &bytes);
-        let media = s.edit(|doc, _| doc.add_media(&name, ct, bytes).ok_or_else(|| bad("design.background", NO_ID_SPACE)))?;
-        let mut pf = deckcraft_model::style::PictureFill { media, ..Default::default() };
+        let mut pf = s.edit(|doc, _| crate::cmd::insert::picture_fill(doc, "design.background", &name, ct, bytes))?;
         if let Some(pp) = &props {
             apply_picture_props(&mut pf, pp);
         }

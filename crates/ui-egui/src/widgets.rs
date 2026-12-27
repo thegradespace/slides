@@ -26,6 +26,37 @@ fn bg(ui: &Ui, r: &Response, selected: bool, t: &Tokens) -> Option<Color32> {
     }
 }
 
+/// Draw a tick box or round button with an outline on the ribbon and in panes, where buttons have none.
+fn outlined<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = Tokens::get(ui.ctx());
+    let before = ui.visuals().widgets.clone();
+    let w = &mut ui.visuals_mut().widgets;
+    w.inactive.bg_fill = t.field_bg;
+    w.inactive.bg_stroke = Stroke::new(1.0, t.control_edge());
+    w.hovered.bg_stroke = Stroke::new(1.0, t.text_dim);
+    w.active.bg_stroke = Stroke::new(1.0, t.text_dim);
+    let r = add(ui);
+    ui.visuals_mut().widgets = before;
+    r
+}
+
+/// [`Ui::radio`] with an outline that can be seen.
+pub fn radio<'a>(ui: &mut Ui, on: bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    outlined(ui, |ui| ui.radio(on, label))
+}
+
+/// [`Ui::checkbox`] with an outline that can be seen.
+pub fn checkbox<'a>(ui: &mut Ui, on: &'a mut bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    outlined(ui, |ui| ui.checkbox(on, label))
+}
+
+/// One of several choices to pick from: the picked one is tinted and ringed.
+pub fn choice<'a>(ui: &Ui, on: bool, label: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
+    let t = Tokens::get(ui.ctx());
+    let b = egui::Button::selectable(on, label);
+    if on { b.stroke(Stroke::new(1.5, t.accent)) } else { b }
+}
+
 /// A large ribbon button: 32 px icon over a one- or two-line label.
 pub fn big_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> Response {
     big_button_ex(ui, icon, label, enabled, false, false).0
@@ -388,7 +419,7 @@ pub fn color_grid(ui: &mut Ui, scheme: &ColorScheme, none_label: Option<&str>) -
     let t = Tokens::get(ui.ctx());
     let mut out = None;
     ui.set_min_width(220.0);
-    ui.label(egui::RichText::new("Theme Colors").font(theme::bold(12.0)));
+    ui.label(egui::RichText::new("Theme Colours").font(theme::bold(12.0)));
     let slots = [
         SchemeSlot::Lt1,
         SchemeSlot::Dk1,
@@ -450,7 +481,7 @@ pub fn color_grid(ui: &mut Ui, scheme: &ColorScheme, none_label: Option<&str>) -
         }
     });
     ui.add_space(4.0);
-    ui.label(egui::RichText::new("Standard Colors").font(theme::bold(12.0)));
+    ui.label(egui::RichText::new("Standard Colours").font(theme::bold(12.0)));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         for (c, name) in deckcraft_color::STANDARD_COLORS {
@@ -469,7 +500,7 @@ pub fn color_grid(ui: &mut Ui, scheme: &ColorScheme, none_label: Option<&str>) -
     let id = ui.scope_id().with("hex");
     let mut hex: String = ui.data_mut(|d| d.get_temp::<String>(id).unwrap_or_default());
     ui.horizontal(|ui| {
-        ui.label("More Colors… #");
+        ui.label("More Colours… #");
         let r = ui.add(egui::TextEdit::singleline(&mut hex).desired_width(70.0).hint_text("RRGGBB"));
         if r.lost_focus()
             && ui.input(|i| i.key_pressed(egui::Key::Enter))

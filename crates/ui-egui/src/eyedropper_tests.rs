@@ -148,9 +148,9 @@ fn set_transparent_color_takes_the_colour_clicked_in_the_picture() {
     h.run_steps(4);
     // A colour menu opened earlier (Shape Fill, say) must not receive the colour.
     note_open_menu(&h.ctx, menu());
-    h.get_by_label("Color").click();
+    h.get_by_label("Colour").click();
     h.run_steps(3);
-    h.get_by_label("Set Transparent Color").click();
+    h.get_by_label("Set Transparent Colour").click();
     h.run_steps(3);
     assert!(h.state().eyedropper.is_some(), "the command arms the pointer");
     let blue_half = at(&h, 450.0, 200.0);

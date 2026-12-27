@@ -363,3 +363,12 @@ in craft-fonts, including the LXGW Reserved Font Names and original Klee notice.
 | `crates/ui-egui/fonts/Figtree-SemiBold.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
 | `crates/ui-egui/fonts/Figtree-Bold.ttf` | Figtree by the Figtree Project Authors, https://github.com/google/fonts/tree/main/ofl/figtree (static weights cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Figtree.txt) | interface text |
 | `crates/ui-egui/fonts/Jost-SemiBold.ttf` | Jost by the Jost Project Authors (indestructible type*), https://github.com/google/fonts/tree/main/ofl/jost (static weight cut from the variable font) | SIL Open Font License 1.1 (crates/ui-egui/fonts/OFL-Jost.txt) | page and pane headings |
+
+## Spelling dictionaries
+
+| File | Source | Licence | Use |
+| --- | --- | --- | --- |
+| `crates/engine/dictionaries/en-gb/spelling.{aff,dic}` | English Hunspell dictionaries made from SCOWL by Kevin Atkinson, https://wordlist.aspell.net, version 2026.02.25 (`spelling.dic` SHA-256 `4fdb00d235ac2f0634f455f757ba15036261f1557e1b693ac264ee42dbd7c7eb`) | SCOWL licence, MIT-like (crates/engine/dictionaries/en-gb/LICENCE-SCOWL.txt) | spelling check |
+| `crates/engine/dictionaries/en-us/spelling.{aff,dic}` | English Hunspell dictionaries made from SCOWL by Kevin Atkinson, https://wordlist.aspell.net, version 2026.02.25 (`spelling.dic` SHA-256 `ab012ae86ce4b46b60db5b150869288de9c4a87bc747911764e582125b1b961e`) | SCOWL licence, MIT-like (crates/engine/dictionaries/en-us/LICENCE-SCOWL.txt) | spelling check |
+| `crates/engine/dictionaries/en-au/spelling.{aff,dic}` | English Hunspell dictionaries made from SCOWL by Kevin Atkinson, https://wordlist.aspell.net, version 2026.02.25 (`spelling.dic` SHA-256 `2252ef7866813727361b62017fede34da7888e7ab278163055cb931bcb368189`) | SCOWL licence, MIT-like (crates/engine/dictionaries/en-au/LICENCE-SCOWL.txt) | spelling check |
+| `crates/engine/dictionaries/en-ca/spelling.{aff,dic}` | English Hunspell dictionaries made from SCOWL by Kevin Atkinson, https://wordlist.aspell.net, version 2026.02.25 (`spelling.dic` SHA-256 `0f0c1251da839f68a894fc26e5cb20e689932e19c27ae7067f35d21362c910a6`) | SCOWL licence, MIT-like (crates/engine/dictionaries/en-ca/LICENCE-SCOWL.txt) | spelling check |
