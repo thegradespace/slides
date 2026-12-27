@@ -1,4 +1,4 @@
-use super::{SlideApp, json, media, monotonic_secs, theme};
+use super::{SlideApp, media, monotonic_secs, theme};
 
 impl SlideApp {
     /// Style, fonts and zoom setup. Runs in a real UI pass, not from `run_logic`, because
@@ -37,25 +37,21 @@ impl SlideApp {
         true
     }
 
-    /// AutoRecover on a monotonic deadline, even when nothing is painted.
+    /// Follows the open files and keeps copies of unsaved work, even when nothing is painted.
     pub(super) fn autosave_if_due(&mut self, ctx: &egui::Context) {
-        if self.session.recovery_dir.is_none() {
-            return;
-        }
-        let every = (self.session.prefs.recovery_minutes * 60.0).max(10.0);
-        let now = monotonic_secs();
-        if now - self.last_recovery > every {
-            self.last_recovery = now;
-            if self.session.documents().iter().any(|d| d.is_dirty())
-                && let Err(e) = self.session.execute("file.recovery.save", &json!({}))
-            {
-                self.set_status(format!("Couldn't save AutoRecover information: {e}"));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.session.file_guard_tick();
+            let (failed, wait) = self.session.recovery_tick(deckcraft_engine::recovery::COPY_EVERY);
+            if let Some(e) = failed {
+                self.set_status(format!("Couldn't keep a copy of your unsaved work: {e}"));
+            }
+            for wait in [self.session.file_guard_wait(), wait].into_iter().flatten() {
+                ctx.request_repaint_after(wait);
             }
         }
-        if self.session.documents().iter().any(|d| d.is_dirty()) {
-            let wait = (every - (monotonic_secs() - self.last_recovery)).clamp(0.5, every);
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
-        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
     }
 
     /// Issue due screenshots and finish pass-local UI bookkeeping. Call once at the end of a real

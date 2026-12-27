@@ -101,7 +101,6 @@ impl SlideApp {
             system_theme: None,
             fonts_ready: false,
             last_time: 0.0,
-            last_recovery: 0.0,
             quit_confirmed: false,
             notes_buf: (0, usize::MAX, notes::Draft::default()),
             ui_fonts: uifonts::UiFonts::default(),
@@ -325,6 +324,7 @@ impl SlideApp {
         ribbon::title_bar(self, ui);
         if self.backstage.is_none() && self.session.active().is_some() {
             ribbon::show(self, ui);
+            crate::file_watch::bar(self, ui);
             status::status_bar(self, ui);
         }
         let now = ui.input(|i| i.time);

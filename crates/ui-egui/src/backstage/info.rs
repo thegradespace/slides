@@ -1,5 +1,5 @@
 use super::files::task;
-use super::{Backstage, Icon, Outcome, Page, RichText, Sense, SlideApp, Tokens, Ui, Value, dim, heading, json, theme, vec2};
+use super::{Backstage, Icon, Outcome, Page, RichText, SlideApp, Tokens, Ui, Value, dim, heading, json, theme, vec2};
 
 /// Save As and Change File Type: (id for [`SlideApp::export_as`], label, detail).
 pub const SAVE_TYPES: [(&str, &str, &str); 10] = [
@@ -243,51 +243,4 @@ fn save_as_template(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, title: 
         ui.add_space(6.0);
         ui.label(RichText::new(note).color(if *ok { t.text } else { egui::Color32::from_rgb(0xD1, 0x3B, 0x3B) }));
     }
-}
-
-/// Product information, project links, credits and appearance preferences.
-pub(super) fn about(app: &mut SlideApp, ui: &mut Ui) {
-    let t = Tokens::get(ui.ctx());
-    // Side by side needs 480 + 40 + 340 points; stack the columns when the page is narrower.
-    let layout = if ui.available_width() >= 860.0 { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
-    ui.with_layout(layout, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(480.0);
-            heading(ui, "Product Information");
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-                crate::dialogs::paint_logo(ui.painter(), r);
-                ui.label(RichText::new("Gradespace Slides").font(theme::heading(24.0)).color(t.text));
-            });
-            dim(ui, &crate::dialogs::version_line());
-            dim(ui, "Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.");
-            ui.add_space(14.0);
-            if task(ui, Icon::Help, "Credits", "Credits", "Gradespace Slides is based on DeckCraft by the ArtCraft team.", true) {
-                let _ = app.run("app.about", json!({}));
-            }
-            if deckcraft_engine::links::COMMUNITY_CHAT {
-                ui.hyperlink_to("Join our community", deckcraft_engine::links::DISCORD);
-            }
-            ui.hyperlink_to("Source on GitHub", deckcraft_engine::links::GITHUB);
-            ui.hyperlink_to("Report a problem", deckcraft_engine::links::ISSUES);
-        });
-        ui.add_space(40.0);
-        ui.vertical(|ui| {
-            ui.set_width(340.0);
-            heading(ui, "Appearance");
-            let current = app.ui.theme;
-            egui::ComboBox::from_id_salt("backstage_appearance")
-                .width(260.0)
-                .selected_text(current.label())
-                .show_ui(ui, |ui| {
-                    for (choice, label) in theme::ThemeChoice::ALL {
-                        if ui.selectable_label(current == choice, label).clicked() {
-                            let _ = app.run("view.dark", json!({"value": choice.name()}));
-                        }
-                    }
-                })
-                .response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Appearance"));
-        });
-    });
 }

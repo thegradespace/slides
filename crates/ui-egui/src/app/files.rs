@@ -311,9 +311,27 @@ impl SlideApp {
     }
 
     pub fn open_path(&mut self, path: &str) -> Result<(), String> {
-        self.session.execute("file.open", &json!({"path": path})).map_err(|e| e.to_string())?;
+        self.try_open(path, &json!({})).map(|_| ())
+    }
+
+    /// `file.open` on `path` with more of its parameters in `with`: whether it opened. Another
+    /// program having it open asks first, and nothing opens yet.
+    fn try_open(&mut self, path: &str, with: &Value) -> Result<bool, String> {
+        let mut params = if with.is_object() { with.clone() } else { json!({}) };
+        params["path"] = json!(path);
+        let r = self.session.execute("file.open", &params).map_err(|e| e.to_string())?;
+        if r.get("opened") == Some(&json!(false)) {
+            return Ok(false);
+        }
         self.note_recent(path);
-        Ok(())
+        Ok(true)
+    }
+
+    /// Opens `path` as the answer to a question about it says ([`crate::file_watch`]).
+    pub(crate) fn open_path_with(&mut self, path: &str, with: &Value) {
+        if let Err(e) = self.try_open(path, with) {
+            self.notify(e);
+        }
     }
 
     /// Files the system hands over (the command line, a double-click through the file
@@ -325,8 +343,9 @@ impl SlideApp {
         let mut failed = Vec::new();
         let mut last = None;
         for p in paths {
-            match self.open_path(p) {
-                Ok(()) => last = Some(p),
+            match self.try_open(p, &json!({})) {
+                Ok(true) => last = Some(p),
+                Ok(false) => last = None,
                 Err(e) => failed.push((p.clone(), e)),
             }
         }
@@ -462,6 +481,8 @@ impl SlideApp {
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
                 match self.session.execute("file.saveAs", &json!({"path": path})) {
+                    // Save asked something first: nothing is written yet.
+                    Ok(r) if r.get("saved") == Some(&json!(false)) => {}
                     Ok(_) => {
                         self.set_status(format!("Saved {path}"));
                         self.ui.recent.retain(|p| *p != path);
@@ -503,6 +524,8 @@ impl SlideApp {
         }
         if self.session.active().and_then(|d| d.path.clone()).is_some() {
             match self.session.execute("file.save", &json!({})) {
+                // Save asked something first: nothing is written yet.
+                Ok(r) if r.get("saved") == Some(&json!(false)) => {}
                 Ok(_) => self.set_status("Saved"),
                 Err(e) => self.set_status(e.to_string()),
             }

@@ -52,13 +52,9 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
         );
         child.spacing_mut().item_spacing.x = 2.0;
         let has_doc = app.session.active().is_some();
-        let dirty = app.session.active().is_some_and(|d| d.is_dirty());
+        let note = crate::file_watch::title_note(app).map(|note| format!(" — {note}")).unwrap_or_default();
         crate::qat::show(app, &mut child);
-        let title = app
-            .session
-            .active()
-            .map(|d| format!("{}{}", d.title(), if dirty { " — Edited" } else { "" }))
-            .unwrap_or_else(|| "Gradespace Slides".into());
+        let title = app.session.active().map(|d| format!("{}{note}", d.title())).unwrap_or_else(|| "Gradespace Slides".into());
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, title, theme::font(13.0), t.text);
         // Right side.
         let mut right = ui.new_child(

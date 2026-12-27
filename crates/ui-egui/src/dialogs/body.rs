@@ -33,6 +33,7 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "setupShow" => dlg_setup_show(app, ui, d),
         "quit" => dlg_quit(app, ui, d),
         "close" => dlg_close(app, ui, d),
+        "fileChanged" | "fileProtected" | "fileInUse" | "goBack" => crate::file_watch::question(app, ui, d),
         "zoom" => zoom_dialog(app, ui, d),
         "comment" => dlg_comment(app, ui, d),
         "bullets" => dlg_bullets(app, ui, d),
@@ -308,7 +309,11 @@ fn dlg_quit(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     ui.horizontal(|ui| {
         let t = Tokens::get(ui.ctx());
         if ui.add(egui::Button::new("Don't Save").min_size(vec2(84.0, super::BUTTON_HEIGHT))).clicked() {
-            let _ = app.session.execute("file.recovery.discard", &json!({}));
+            // Only what is open here: other copies stay for their own windows and the next start.
+            let _ = app.session.execute("file.recovery.discard", &json!({"open": true}));
+            #[cfg(not(target_arch = "wasm32"))]
+            app.session.end_recovery();
+            app.session.recovery_dir = None;
             app.quit_confirmed = true;
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             done = true;

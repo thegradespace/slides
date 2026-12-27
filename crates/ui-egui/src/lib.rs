@@ -31,6 +31,7 @@ pub mod control;
 pub mod dialogs;
 pub mod doc_window;
 pub mod eyedropper;
+mod file_watch;
 pub mod flavor;
 pub mod framework;
 pub mod icons;
@@ -342,8 +343,6 @@ pub struct SlideApp {
     pub system_theme: Option<egui::Theme>,
     fonts_ready: bool,
     last_time: f64,
-    /// When AutoRecover data was last written (monotonic seconds, not wall time).
-    pub last_recovery: f64,
     /// Quit was confirmed (changes saved or discarded): let the window close.
     pub quit_confirmed: bool,
     pub(crate) notes_buf: (u64, usize, notes::Draft),

@@ -12,6 +12,9 @@ pub mod compare;
 pub mod connect;
 pub mod drawtable;
 pub mod file_access;
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::disallowed_methods)] // never on wasm: the clock is there
+pub mod file_guard;
 pub mod fonts;
 pub mod gif_export;
 pub mod guard;
@@ -238,6 +241,13 @@ pub struct DocState {
     /// The list AutoFormat just started from a typed `* ` or `1. `, so Backspace right after
     /// can put the typed text back.
     pub auto_list: Option<cmd::text::AutoList>,
+    /// How `path` looked when it was read or saved here, to tell whether another program wrote it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) disk: Option<file_guard::FileStamp>,
+    /// The file it was opened from read-only (another program has it open): Save asks for another.
+    pub read_only_source: Option<String>,
+    /// Brought back after a crash and not saved since: when its copy was written, in seconds since 1970.
+    pub recovered: Option<u64>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -267,6 +277,16 @@ impl DocState {
             compare: None,
             last_duplicate: None,
             auto_list: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            disk: None,
+            read_only_source: None,
+            recovered: None,
+        }
+    }
+    /// Makes the presentation count as unsaved, as when its file has gone.
+    pub(crate) fn mark_unsaved(&mut self) {
+        if !self.is_dirty() {
+            self.saved_doc = Arc::new((*self.doc).clone());
         }
     }
     pub fn is_dirty(&self) -> bool {
@@ -357,8 +377,6 @@ pub struct Prefs {
     pub ac_removed: Vec<String>,
     pub author: String,
     pub undo_limit: usize,
-    /// Minutes between AutoRecover saves of unsaved presentations.
-    pub recovery_minutes: f64,
     /// The unit the rulers, the Format pane and the size dialogs show (Preferences); the deck
     /// itself always stores points.
     pub units: deckcraft_geom::Unit,
@@ -393,7 +411,6 @@ impl Default for Prefs {
             ac_removed: Vec::new(),
             author: "Presenter".into(),
             undo_limit: 500,
-            recovery_minutes: 1.0,
             units: deckcraft_geom::Unit::Inches,
             polls_server: DEFAULT_POLLS_SERVER.to_owned(),
             save_poll_results: true,
@@ -413,7 +430,6 @@ impl Prefs {
             if self.grid_spacing.is_finite() && self.grid_spacing > 0.0 { self.grid_spacing.clamp(0.5, 1000.0) } else { d.grid_spacing };
         self.duplicate_offset = within(self.duplicate_offset, -1000.0, 1000.0, d.duplicate_offset);
         self.undo_limit = self.undo_limit.min(MAX_UNDO_LIMIT);
-        self.recovery_minutes = within(self.recovery_minutes, 0.1, 24.0 * 60.0, d.recovery_minutes);
         if self.author.chars().count() > 256 {
             self.author = self.author.chars().take(256).collect();
         }
@@ -529,6 +545,12 @@ pub struct Session {
     next_loaded: u64,
     /// Compositions the application settled itself (see [`Session::composition_settles`]).
     composition_settles: u64,
+    /// The files of open presentations, held while they are open ([`file_guard`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    file_guards: Option<file_guard::FileGuards>,
+    /// Writes recovery copies off the UI thread ([`Session::recovery_tick`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    recovery_writer: Option<recovery::Writer>,
 }
 
 impl Default for Session {
@@ -563,6 +585,10 @@ impl Session {
             loaded: vec![],
             next_loaded: 0,
             composition_settles: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            file_guards: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            recovery_writer: None,
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);
@@ -624,9 +650,7 @@ impl Session {
         let was = self.active().map(|d| d.uid);
         if i < self.docs.len() {
             let d = self.docs.remove(i);
-            if let Some(dir) = &self.recovery_dir {
-                recovery::discard(dir, d.uid);
-            }
+            self.drop_recovery(d.uid);
             self.active = if self.docs.is_empty() { None } else { Some(i.min(self.docs.len() - 1)) };
         }
         self.forget_vertex_kind_unless(was);

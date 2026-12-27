@@ -2090,6 +2090,7 @@ dependencies = [
  "image",
  "js-sys",
  "log",
+ "nix",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2265,6 +2266,7 @@ dependencies = [
 name = "deckcraft-ui-egui"
 version = "0.20.102"
 dependencies = [
+ "chrono",
  "craft-behavior",
  "craft-host",
  "craft-i18n",

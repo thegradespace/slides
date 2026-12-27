@@ -198,6 +198,14 @@ impl Tokens {
     pub fn control_edge(&self) -> Color32 {
         if self.dark { rgb(0x6b7296) } else { rgb(0x868ca6) }
     }
+    /// The fill and edge of a bar that warns, with [`Tokens::text`] on it.
+    pub fn warning(&self) -> (Color32, Color32) {
+        if self.dark { (rgb(0x4a3f1e), rgb(0x7a6730)) } else { (rgb(0xfff4ce), rgb(0xf0c36e)) }
+    }
+    /// A button for an answer that loses something: its fill and the ink on it.
+    pub fn danger(&self) -> (Color32, Color32) {
+        if self.dark { (rgb(0xff9585), rgb(0x0f1120)) } else { (rgb(0xc42b1c), rgb(0xffffff)) }
+    }
     pub fn for_brightness(b: Brightness) -> Self {
         match b {
             Brightness::Light => Self::light(),

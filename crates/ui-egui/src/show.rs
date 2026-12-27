@@ -47,7 +47,7 @@ pub struct Show {
     /// Where the slides and Presenter View go, when the host knows its screens.
     pub place: Option<Placement>,
     /// Presenter View's Swap screens, part way through (see [`Swap`]).
-    pub swap: Swap,
+    pub(crate) swap: Swap,
     /// Bumped by each swap: Presenter View opens as a new window on its new screen.
     pub presenter_gen: u32,
     /// Preview from the Transitions/Animations tab: exits after the current slide.
@@ -665,7 +665,7 @@ pub struct Placement {
 
 /// Swap screens: the main window leaves full screen, moves to the other screen, and fills it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Swap {
+pub(crate) enum Swap {
     Idle,
     /// Full screen was turned off; waiting for the window to come out of it.
     Leaving(LeavingFullScreen),

@@ -20,13 +20,14 @@ use crate::icons::{self, Icon};
 use crate::theme::{self, Tokens};
 
 mod files;
+mod help;
 mod info;
 mod print;
 mod rail;
 
 pub use files::split_path;
 use files::{home, new_page, open_page};
-use info::{PROPERTIES, about, commit_props, info, save_as};
+use info::{PROPERTIES, commit_props, info, save_as};
 pub use info::{SAVE_TYPES, format_bytes};
 use print::{export, print};
 pub use print::{print_page_size, print_params, print_slides};
@@ -48,11 +49,12 @@ pub enum Page {
     SaveAs,
     Print,
     Export,
-    About,
+    /// Help, privacy, licences and what's new; it took the place of About.
+    Help,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Export, Page::About];
+    pub const ALL: [Page; 8] = [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Export, Page::Help];
 
     /// The id `app.backstage {page}` takes.
     pub fn id(self) -> &'static str {
@@ -64,15 +66,15 @@ impl Page {
             Page::SaveAs => "saveAs",
             Page::Print => "print",
             Page::Export => "export",
-            Page::About => "about",
+            Page::Help => "help",
         }
     }
 
     pub fn parse(id: &str) -> Option<Page> {
         let id = id.trim();
         // Keep existing control-channel callers working after the visible page rename.
-        if id.eq_ignore_ascii_case("account") {
-            return Some(Page::About);
+        if id.eq_ignore_ascii_case("account") || id.eq_ignore_ascii_case("about") {
+            return Some(Page::Help);
         }
         Page::ALL.into_iter().find(|p| p.id().eq_ignore_ascii_case(id))
     }
@@ -87,7 +89,7 @@ impl Page {
             Page::SaveAs => "Save as",
             Page::Print => "Print",
             Page::Export => "Export",
-            Page::About => "About",
+            Page::Help => "Help and privacy",
         }
     }
 
@@ -100,7 +102,7 @@ impl Page {
             Page::SaveAs => Icon::SaveAs,
             Page::Print => Icon::Print,
             Page::Export => Icon::Export,
-            Page::About => Icon::Help,
+            Page::Help => Icon::Help,
         }
     }
 
@@ -145,7 +147,7 @@ pub fn entries(has_doc: bool) -> (Vec<Nav>, Vec<Nav>) {
     if has_doc {
         top.extend([Nav::Page(Page::Info), Nav::Save, Nav::Page(Page::SaveAs), Nav::Page(Page::Print), Nav::Page(Page::Export), Nav::Close]);
     }
-    (top, vec![Nav::Page(Page::About), Nav::Options])
+    (top, vec![Nav::Page(Page::Help), Nav::Options])
 }
 
 /// Print page: which slides.
@@ -416,7 +418,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
                     Page::SaveAs => save_as(app, ui, &mut bs, &mut out),
                     Page::Print => print(app, ui, &mut bs),
                     Page::Export => export(app, ui, &mut bs),
-                    Page::About => about(app, ui),
+                    Page::Help => help::show(app, ui),
                 }
             });
         });

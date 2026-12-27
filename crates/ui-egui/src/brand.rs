@@ -25,6 +25,10 @@ pub const COPYRIGHT: &str =
 pub const SOURCE_URL: &str = deckcraft_engine::links::GITHUB;
 /// Where problems with this fork are reported.
 pub const ISSUES_URL: &str = deckcraft_engine::links::ISSUES;
+/// What changed in each version.
+pub const RELEASES_URL: &str = "https://github.com/thegradespace/slides/releases";
+/// Where people write for help.
+pub const SUPPORT_EMAIL: &str = "support@thegradespace.com";
 /// Upstream's source.
 pub const UPSTREAM_URL: &str = deckcraft_engine::links::UPSTREAM;
 /// Whether the interface offers a community chat. Upstream's buttons open upstream's Discord, where

@@ -122,7 +122,7 @@ mod tests {
             "thumbsWidth": -1.0e30, "paneWidth": 3.4e38, "tab": "x".repeat(10_000), "pane": "y".repeat(500),
             "recent": recent,
         });
-        let prefs = serde_json::json!({"gridSpacing": 0.0, "duplicateOffset": 1.0e300, "undoLimit": u64::MAX, "recoveryMinutes": -5.0, "author": "a".repeat(100_000)});
+        let prefs = serde_json::json!({"gridSpacing": 0.0, "duplicateOffset": 1.0e300, "undoLimit": u64::MAX, "author": "a".repeat(100_000)});
         std::fs::write(d.join(UI_FILE), ui.to_string()).unwrap();
         std::fs::write(d.join(PREFS_FILE), prefs.to_string()).unwrap();
         let (ui, prefs) = load(&d);
@@ -135,7 +135,6 @@ mod tests {
         assert_eq!(prefs.grid_spacing, Prefs::default().grid_spacing);
         assert_eq!(prefs.duplicate_offset, 1000.0);
         assert_eq!(prefs.undo_limit, deckcraft_engine::MAX_UNDO_LIMIT);
-        assert_eq!(prefs.recovery_minutes, 0.1);
         assert_eq!(prefs.author.chars().count(), 256);
         // A zero or negative zoom means "fit".
         std::fs::write(d.join(UI_FILE), r#"{"zoom": 0}"#).unwrap();

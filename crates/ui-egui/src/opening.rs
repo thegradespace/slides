@@ -88,6 +88,8 @@ impl SlideApp {
                 // Into the session through the command path, like file.open: journaled and guarded.
                 let token = self.session.stage_loaded(f);
                 match self.session.execute("file.adopt", &serde_json::json!({"path": o.path, "token": token})) {
+                    // Another program has it open: the question is on its way, and nothing opened.
+                    Ok(r) if r.get("opened") == Some(&serde_json::json!(false)) => {}
                     Ok(_) => self.note_recent(&o.path),
                     Err(e) => self.notify(e.to_string()),
                 }

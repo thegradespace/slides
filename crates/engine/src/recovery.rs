@@ -104,6 +104,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
+/// How old a presentation's copy gets, while it is being changed, before a newer one is written.
+pub const COPY_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Presentations reopened per start; the rest stay on disk for the next one, so a folder
 /// full of entries can't stall start-up.
 pub const MAX_REOPEN: usize = 32;
@@ -140,6 +143,24 @@ pub fn discard(dir: &Path, uid: u64) {
     let _ = std::fs::remove_file(m);
 }
 
+/// What an entry's metadata says about `d`.
+fn describe(d: &DocState) -> Value {
+    #[allow(unused_mut)]
+    let mut m = json!({"path": d.path, "title": d.title(), "saved": now_secs(), "owner": instance_id()});
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(stamp) = d.disk {
+        m["stamp"] = json!(stamp);
+    }
+    m
+}
+
+fn write_entry(dir: &Path, uid: u64, doc: &deckcraft_model::Presentation, meta: &Value) -> Result<()> {
+    let (data, info) = files(dir, uid);
+    let bytes = deckcraft_format::save(doc).map_err(|e| EngineError::Other(e.to_string()))?;
+    write_atomic(&data, &bytes)?;
+    write_atomic(&info, meta.to_string().as_bytes())
+}
+
 /// Write entries for the unsaved presentations (and drop those of saved ones). Returns how many
 /// were written.
 pub fn save(s: &Session, dir: &Path) -> Result<usize> {
@@ -151,14 +172,136 @@ pub fn save(s: &Session, dir: &Path) -> Result<usize> {
             discard(dir, d.uid);
             continue;
         }
-        let (doc, meta) = files(dir, d.uid);
-        let bytes = deckcraft_format::save(&d.doc).map_err(|e| EngineError::Other(e.to_string()))?;
-        write_atomic(&doc, &bytes)?;
-        let m = json!({"path": d.path, "title": d.title(), "saved": now_secs(), "owner": instance_id()});
-        write_atomic(&meta, m.to_string().as_bytes())?;
+        write_entry(dir, d.uid, &d.doc, &describe(d))?;
         n += 1;
     }
     Ok(n)
+}
+
+/// Writes recovery entries on a thread of its own, in the order asked, so a large presentation
+/// never holds up typing.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct Writer {
+    jobs: Option<std::sync::mpsc::Sender<Job>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    failures: std::sync::mpsc::Receiver<String>,
+    /// Each presentation as it was last sent to be written, and when.
+    sent: std::collections::HashMap<u64, (std::sync::Arc<deckcraft_model::Presentation>, std::time::Instant)>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+enum Job {
+    Write { dir: PathBuf, uid: u64, doc: std::sync::Arc<deckcraft_model::Presentation>, meta: Value },
+    Remove { dir: PathBuf, uid: u64 },
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Writer {
+    fn start() -> std::io::Result<Writer> {
+        let (jobs, queue) = std::sync::mpsc::channel();
+        let (failed, failures) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new().name("recovery".into()).spawn(move || {
+            while let Ok(job) = queue.recv() {
+                match job {
+                    Job::Write { dir, uid, doc, meta } => {
+                        // Writing a copy must not end the app, whatever is in the presentation.
+                        let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| write_entry(&dir, uid, &doc, &meta)));
+                        if let Err(e) = written.unwrap_or_else(|_| Err(EngineError::Other("the presentation couldn't be written".into()))) {
+                            let _ = failed.send(e.to_string());
+                        }
+                    }
+                    Job::Remove { dir, uid } => discard(&dir, uid),
+                }
+            }
+        })?;
+        Ok(Writer { jobs: Some(jobs), thread: Some(thread), failures, sent: std::collections::HashMap::new() })
+    }
+
+    fn send(&self, job: Job) {
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(job);
+        }
+    }
+
+    /// Lets the thread finish what it was sent.
+    fn finish(&mut self) {
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+impl Session {
+    /// Forgets the copy of the presentation `uid`: it was saved or closed.
+    pub(crate) fn drop_recovery(&mut self, uid: u64) {
+        let Some(dir) = &self.recovery_dir else { return };
+        discard(dir, uid);
+        // A copy may be on its way to the disk: this removes it once it lands.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(w) = &mut self.recovery_writer
+            && w.sent.remove(&uid).is_some()
+        {
+            w.send(Job::Remove { dir: dir.clone(), uid });
+        }
+    }
+
+    /// Called every frame by the desktop host: sends the copies of unsaved presentations that are
+    /// due (changed since their last copy, which is at least `every` old). Returns why the last
+    /// ones could not be written, and how soon to call again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn recovery_tick(&mut self, every: std::time::Duration) -> (Option<String>, Option<std::time::Duration>) {
+        let Some(dir) = self.recovery_dir.clone() else { return (None, None) };
+        if !self.docs.iter().any(DocState::is_dirty) && self.recovery_writer.is_none() {
+            return (None, None);
+        }
+        if self.recovery_writer.is_none() {
+            let started = std::fs::create_dir_all(&dir).and_then(|()| Writer::start());
+            match started {
+                Ok(w) => self.recovery_writer = Some(w),
+                Err(e) => return (Some(format!("{}: {e}", dir.display())), Some(every)),
+            }
+            claim_dir(&dir);
+        }
+        let Some(w) = &mut self.recovery_writer else { return (None, None) };
+        let mut wait: Option<std::time::Duration> = None;
+        for d in self.docs.iter().filter(|d| d.is_dirty()) {
+            let age = match w.sent.get(&d.uid) {
+                Some((doc, _)) if std::sync::Arc::ptr_eq(doc, &d.doc) => continue,
+                Some((_, at)) => at.elapsed(),
+                None => every,
+            };
+            if age < every {
+                let left = every - age;
+                wait = Some(wait.map_or(left, |w| w.min(left)));
+                continue;
+            }
+            w.sent.insert(d.uid, (d.doc.clone(), std::time::Instant::now()));
+            w.send(Job::Write { dir: dir.clone(), uid: d.uid, doc: d.doc.clone(), meta: describe(d) });
+        }
+        // Undone back to the saved file: nothing left to bring back.
+        let clean: Vec<u64> = w.sent.keys().copied().filter(|uid| self.docs.iter().any(|d| d.uid == *uid && !d.is_dirty())).collect();
+        for uid in clean {
+            w.sent.remove(&uid);
+            w.send(Job::Remove { dir: dir.clone(), uid });
+        }
+        (w.failures.try_iter().last(), wait)
+    }
+
+    /// Quitting: waits for the copies on their way to the disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn end_recovery(&mut self) {
+        self.recovery_writer = None;
+    }
 }
 
 /// Entries in `dir`: (uid, metadata).
@@ -213,7 +356,9 @@ pub fn open(s: &mut Session, dir: &Path) -> Result<Vec<usize>> {
         let Some(bytes) = read_regular(&doc, MAX_ENTRY_BYTES) else { continue };
         let Ok(mut d) = deckcraft_format::load(&bytes) else { continue };
         deckcraft_format::repair(&mut d);
-        let path = meta.get("path").and_then(Value::as_str).map(str::to_string);
+        // Its file, unless that has gone: then Save asks where to put it.
+        let path = meta.get("path").and_then(Value::as_str).filter(|p| Path::new(p).is_file()).map(str::to_string);
+        let saved_at = meta.get("saved").and_then(Value::as_u64).unwrap_or(0);
         let title = meta.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("Presentation").to_string();
         // Take the entry over (so another instance starting now leaves it alone), keeping its
         // snapshot until this one writes a newer one.
@@ -229,6 +374,11 @@ pub fn open(s: &mut Session, dir: &Path) -> Result<Vec<usize>> {
         // Unsaved: the copy on disk (if any) is older than what was recovered.
         st.saved_doc = std::sync::Arc::new((*st.doc).clone());
         st.revision += 1;
+        st.recovered = Some(saved_at);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            st.disk = meta.get("stamp").and_then(|v| serde_json::from_value(v.clone()).ok()).filter(|_| st.path.is_some());
+        }
         opened.push(s.add_document(st));
     }
     remove_stale_locks(dir);

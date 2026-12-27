@@ -25,6 +25,54 @@
 use deckcraft_engine::Session;
 use deckcraft_ui_egui::{Services, SlideApp};
 
+/// Puts the app in a state where its file isn't as it left it, in the folder `SHOT_DIR`.
+fn guard(app: &mut SlideApp, what: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::json;
+    let dir = std::path::PathBuf::from(std::env::var("SHOT_DIR")?);
+    let path = dir.join("Field trip.pptx");
+    let unlock = |path: &std::path::Path| std::process::Command::new("/usr/bin/chflags").arg("nouchg").arg(path).status();
+    std::fs::create_dir_all(&dir)?;
+    if path.exists() {
+        unlock(&path)?;
+        std::fs::remove_file(&path)?;
+    }
+    app.run("file.saveAs", json!({"path": path}))?;
+    app.run("file.close", json!({}))?;
+    if what.starts_with("kept") || what == "goBack" {
+        let recovery = dir.join("recovery");
+        let _ = std::fs::remove_dir_all(&recovery);
+        let mut gone = Session::new();
+        gone.recovery_dir = Some(recovery.clone());
+        gone.execute("file.open", &json!({"path": path}))?;
+        gone.execute("file.properties", &json!({"title": "Kept"}))?;
+        gone.execute("file.recovery.save", &json!({}))?;
+        app.session.recovery_dir = Some(recovery);
+        app.run("file.recovery.open", json!({}))?;
+    } else {
+        app.session.enable_file_protection(&dir.join("record"))?;
+        app.run("file.open", json!({"path": path, "readOnly": what == "readOnly"}))?;
+    }
+    if what.contains("hanged") {
+        app.session.file_guard_tick();
+        app.run("file.properties", json!({"title": "Mine"}))?;
+        unlock(&path)?;
+        std::fs::write(&path, "someone else's")?;
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+    }
+    match what {
+        "fileChanged" => app.save(),
+        "goBack" => app.run("app.dialog", json!({"id": "goBack"})).map(|_| ())?,
+        "fileInUse" => {
+            app.run("app.dialog", json!({"id": "fileInUse"}))?;
+            if let Some(d) = app.dialog.as_mut() {
+                d.params = json!({"by": "Sam Other", "path": path});
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let out = args.next().ok_or("usage: shot <out.png> [light|dark] [dialog|file:<page>|tab:<tab>]")?;
@@ -54,6 +102,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("icons") => return icon_sheet(&out, dark),
         Some(v) if v == "show" || v.starts_with("show:") => {}
+        // `guard:changed`, `guard:kept`…: a bar about the open file, or the question it leads to.
+        Some(v) if v.starts_with("guard:") => guard(&mut app, &v[6..])?,
         // `assistant`, `assistant:ready` or `assistant:edit`: the Assistant pane with sample
         // state, made-up keys in memory, nothing sent.
         Some(v) if v == "assistant" || v.starts_with("assistant:") => {

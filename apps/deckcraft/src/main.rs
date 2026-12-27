@@ -73,6 +73,10 @@ impl eframe::App for App {
         if let Some(hook) = self.0.services.at_exit.take() {
             hook();
         }
+        // Said here because the exit below drops nothing: every file is let go of, and the copies of
+        // work still unsaved reach the disk.
+        self.0.session.end_recovery();
+        self.0.session.release_file_guards();
         save_prefs(&self.0);
         // The window is closing for good: a ready update's helper starts now and installs it once
         // the process has exited.
@@ -433,7 +437,15 @@ fn main() -> eframe::Result {
             load_prefs(&mut app);
             // Gradespace Slides: no update check at start. Help > Check for Updates… is answered
             // locally (`updates_ui::gradespace_check`): upstream's releases would replace this program.
-            // AutoRecover: reopen what a previous run left unsaved, then keep it current.
+            // Open presentations' files are held while they are open. Runs without preferences
+            // (tests, agents) leave files as they are.
+            if std::env::var_os("DECKCRAFT_NO_PREFS").is_none()
+                && let Some(dir) = app_dirs::config_dir()
+                && let Err(e) = app.session.enable_file_protection(&dir.join("open-files"))
+            {
+                log::warn!("open presentations' files are not held: {e}");
+            }
+            // Reopen what a previous run left unsaved, then keep it current.
             if std::env::var_os("DECKCRAFT_NO_RECOVERY").is_none() {
                 app.session.recovery_dir = app_dirs::recovery_dir();
                 if let Ok(v) = app.session.execute("file.recovery.open", &serde_json::json!({}))

@@ -22,18 +22,20 @@ pub fn specs() -> Vec<CommandSpec> {
             new
         ),
         cmd!(query "file.templates", "Starter Templates", [], None, "{} → [{name, summary, theme, slides}]", always, templates),
-        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path}", always, open),
+        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path, inUse?: \"anyway\" (open a presentation another program has open), readOnly?: bool (Save then asks for a new file)}", always, open),
         cmd!(
             noundo "file.adopt",
             "Open",
             [],
             None,
-            "{path, token?} (a presentation the host read in the background and staged with Session::stage_loaded; without one, reads path like file.open)",
+            "{path, token?, inUse?, readOnly?} (a presentation the host read in the background and staged with Session::stage_loaded; without one, reads path like file.open)",
             always,
             adopt
         ),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: deckcraft|pptx}", has_doc, save),
+        cmd!(noundo "file.settleChange", "Settle a Changed File", [], None, "{keep: \"mine\"|\"theirs\"|\"both\"}: when another program saved the presentation's file while it was open here, replaces the file with this presentation, opens the file as it is now (unsaved changes stay open as a presentation of their own), or saves this presentation beside it under a free name", has_doc, settle_change),
+        cmd!(noundo "file.recovery.goBack", "Go Back to the Saved File", [], None, "{}: puts back the saved file in place of the work kept after a crash", has_doc, go_back),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: deckcraft|pptx} → {data: base64}", has_doc, save_bytes_cmd),
@@ -70,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.recovery.save", "Save AutoRecover Information", [], None, "{} → {written}", has_doc, recovery_save),
         cmd!(query "file.recovery.list", "Recovered Presentations", [], None, "{} → [{uid, path, title, saved}]", always, recovery_list),
         cmd!(noundo "file.recovery.open", "Open Recovered Presentations", [], None, "{} → {opened: [document index]}", always, recovery_open),
-        cmd!(noundo "file.recovery.discard", "Discard Recovered Presentations", [], None, "{uid?: one entry (else all)}", always, recovery_discard),
+        cmd!(noundo "file.recovery.discard", "Discard Recovered Presentations", [], None, "{uid?: one entry, open?: bool (those of the open presentations) (else all)}", always, recovery_discard),
         cmd!(noundo "file.revert", "Revert", [], None, "{}", has_doc, revert),
         cmd!(noundo "window.next", "Next Window", ["Window"], Some("Cmd+`"), "{index?}", has_doc, next_window),
     ]
@@ -260,13 +262,18 @@ pub struct LoadedFile {
     pub native: bool,
     /// What the file had lost or damaged.
     pub damaged: Damage,
+    /// How the file looked before it was read.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub disk: Option<crate::file_guard::FileStamp>,
 }
 
 /// Read and parse the presentation at `path`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_presentation_file(path: &str) -> Result<LoadedFile> {
+    // Looked at before the file is read, so a write in between shows as a change.
+    let disk = crate::file_guard::file_stamp(std::path::Path::new(path));
     let bytes = crate::io::read_file(path).map_err(EngineError::Other)?;
-    loaded_file(path, &bytes)
+    Ok(LoadedFile { disk, ..loaded_file(path, &bytes)? })
 }
 
 /// Parse `bytes` as the presentation file `path`, as [`read_presentation_file`] does after
@@ -275,16 +282,31 @@ pub fn read_presentation_file(path: &str) -> Result<LoadedFile> {
 pub fn loaded_file(path: &str, bytes: &[u8]) -> Result<LoadedFile> {
     let (doc, damaged) = open_checked(path, bytes)?;
     let native = deckcraft_format::sniff(bytes) || deckcraft_pptx::sniff(bytes);
-    Ok(LoadedFile { path: path.to_string(), doc, native, damaged })
+    Ok(LoadedFile {
+        path: path.to_string(),
+        doc,
+        native,
+        damaged,
+        #[cfg(not(target_arch = "wasm32"))]
+        disk: None,
+    })
 }
 
 /// Add a loaded presentation as the active document: the shared end of `file.open` and
 /// `file.adopt`. A damaged file opens as an untitled repaired copy, so Save can't overwrite the
 /// original with the empty media.
-fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
-    let LoadedFile { path, doc, native, damaged } = f;
-    let keep_path = native && damaged.is_empty();
+fn adopt_loaded(s: &mut Session, f: LoadedFile, read_only: bool) -> Result<Value> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let disk = f.disk;
+    let LoadedFile { path, doc, native, damaged, .. } = f;
+    let keep_path = native && damaged.is_empty() && !read_only;
     let i = add_opened(s, &path, keep_path.then(|| path.clone()), doc);
+    let st = s.doc_mut()?;
+    st.read_only_source = read_only.then(|| path.clone());
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        st.disk = disk.filter(|_| keep_path);
+    }
     report_damage(s, &damaged)?;
     let st = s.doc()?;
     Ok(json!({
@@ -296,7 +318,42 @@ fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.open", "missing `path`"))?;
-    adopt_loaded(s, read_presentation_file(path)?)
+    if let Some(settled) = already_open_or_in_use(s, path, p)? {
+        return Ok(settled);
+    }
+    adopt_loaded(s, read_presentation_file(path)?, bool_or(p, "readOnly", false))
+}
+
+/// While the desktop app holds files: a presentation open here already comes to the front, and
+/// one another program's owner file says is open is asked about first. The result to give then.
+#[cfg(not(target_arch = "wasm32"))]
+fn already_open_or_in_use(s: &mut Session, path: &str, p: &Value) -> Result<Option<Value>> {
+    use crate::file_guard::Opening;
+    if !s.file_protection_enabled() {
+        return Ok(None);
+    }
+    if let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path)) {
+        s.set_active(i);
+        return Ok(Some(json!({"document": i, "alreadyOpen": true})));
+    }
+    // Before looking beside it: a confined session learns nothing about files outside its folders.
+    crate::file_access::check_read(path).map_err(|e| bad("file.open", e))?;
+    let file = std::path::Path::new(path);
+    if bool_or(p, "readOnly", false) {
+        return Ok(None);
+    }
+    let Some(by) = s.foreign_owner(file) else { return Ok(None) };
+    match str_param(p, "inUse") {
+        Some("anyway") => {
+            s.note_opening(file, Opening::Anyway);
+            Ok(None)
+        }
+        Some(_) => Err(bad("file.open", "`inUse` is \"anyway\"")),
+        None => {
+            s.ui_requests.push(crate::UiRequest::Dialog { id: "fileInUse".into(), params: json!({"path": path, "by": by}) });
+            Ok(Some(json!({"opened": false, "inUse": {"by": by}})))
+        }
+    }
 }
 
 /// `file.adopt {path, token?}`: add the presentation a host read in the background and staged
@@ -305,10 +362,15 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
 fn adopt(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.adopt", "missing `path`"))?;
     let staged = p.get("token").and_then(Value::as_u64).and_then(|t| s.take_loaded(t)).filter(|f| f.path == path);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(settled) = already_open_or_in_use(s, path, p)? {
+        return Ok(settled);
+    }
+    let read_only = bool_or(p, "readOnly", false);
     match staged {
-        Some(f) => adopt_loaded(s, f),
+        Some(f) => adopt_loaded(s, f, read_only),
         #[cfg(not(target_arch = "wasm32"))]
-        None => adopt_loaded(s, read_presentation_file(path)?),
+        None => adopt_loaded(s, read_presentation_file(path)?, read_only),
         #[cfg(target_arch = "wasm32")]
         None => Err(bad("file.adopt", format!("{path} was not loaded"))),
     }
@@ -507,12 +569,18 @@ pub fn mark_saved(s: &mut Session, path: Option<String>) -> Result<()> {
     st.saved_doc = st.doc.clone();
     if path.is_some() {
         st.path = path;
+        st.read_only_source = None;
     }
+    st.recovered = None;
     st.revision += 1;
     let uid = st.uid;
-    if let Some(dir) = &s.recovery_dir {
-        crate::recovery::discard(dir, uid);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        st.disk = st.path.as_deref().and_then(|p| crate::file_guard::file_stamp(std::path::Path::new(p)));
     }
+    s.drop_recovery(uid);
+    #[cfg(not(target_arch = "wasm32"))]
+    s.sync_file_guards();
     Ok(())
 }
 
@@ -526,11 +594,115 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveAs".into() });
         return Ok(json!({"needsPath": true}));
     };
+    if s.active().and_then(|d| d.read_only_source.as_deref()) == Some(path.as_str()) {
+        return Err(bad("file.save", "is open read-only here. Save As to another file."));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if !bool_or(p, "overwrite", false)
+        && let Some(question) = s.save_question(&path)
+    {
+        s.ui_requests.push(crate::UiRequest::Dialog { id: question.into(), params: json!({}) });
+        return Ok(json!({"saved": false, "asked": question}));
+    }
     let format = str_param(p, "format").unwrap_or(format_for_path(&path));
     let bytes = save_bytes(&s.doc()?.doc, format)?;
-    write_file(&path, &bytes)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    s.let_go_of_file(&path);
+    if let Err(e) = write_file(&path, &bytes) {
+        #[cfg(not(target_arch = "wasm32"))]
+        s.sync_file_guards();
+        return Err(e);
+    }
     mark_saved(s, Some(path.clone()))?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
+}
+
+/// `file.settleChange`: what to do about a file another program saved while it was open here.
+#[cfg(not(target_arch = "wasm32"))]
+fn settle_change(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = "file.settleChange";
+    let path = s.doc()?.path.clone().ok_or_else(|| bad(id, "the presentation has no file yet"))?;
+    let file = std::path::Path::new(&path);
+    let own = format!("{} (my version)", file.file_stem().unwrap_or_default().to_string_lossy());
+    match str_param(p, "keep") {
+        Some("mine") => save(s, &json!({"overwrite": true})),
+        Some("both") => {
+            let free = crate::file_guard::free_name(file, &own).ok_or_else(|| bad(id, "no free name was found for a copy"))?;
+            save(s, &json!({"path": free.to_string_lossy()}))
+        }
+        Some("theirs") => {
+            let (uid, dirty) = s.doc().map(|d| (d.uid, d.is_dirty()))?;
+            open_in_place_of(s, uid, &path)?;
+            let mut mine = None;
+            if let Some(i) = s.documents().iter().position(|d| d.uid == uid) {
+                if dirty {
+                    if let Some(d) = s.docs.get_mut(i) {
+                        (d.title, d.disk, d.recovered) = (own.clone(), None, None);
+                    }
+                    mine = Some(own);
+                } else {
+                    close_other(s, i);
+                }
+            }
+            s.sync_file_guards();
+            Ok(json!({"path": path, "mine": mine, "opened": true}))
+        }
+        _ => Err(bad(id, "`keep` is \"mine\", \"theirs\" or \"both\"")),
+    }
+}
+
+/// Opens the file at `path` again and lets the presentation `uid` go of it; a file that can't be
+/// read leaves things as they are.
+#[cfg(not(target_arch = "wasm32"))]
+fn open_in_place_of(s: &mut Session, uid: u64, path: &str) -> Result<()> {
+    let set = |s: &mut Session, to: Option<String>| {
+        if let Some(d) = s.docs.iter_mut().find(|d| d.uid == uid) {
+            d.path = to;
+        }
+    };
+    set(s, None);
+    let opened = open(s, &json!({"path": path, "inUse": "anyway"}));
+    if opened.is_err() {
+        set(s, Some(path.to_string()));
+    }
+    opened.map(|_| ())
+}
+
+/// Closes presentation `i`, keeping the one in front there.
+#[cfg(not(target_arch = "wasm32"))]
+fn close_other(s: &mut Session, i: usize) {
+    let front = s.active().map(|d| d.uid);
+    s.close_document(i);
+    if let Some(at) = s.documents().iter().position(|d| Some(d.uid) == front) {
+        s.set_active(at);
+    }
+}
+
+/// `file.recovery.goBack`: the saved file instead of the work brought back after a crash.
+#[cfg(not(target_arch = "wasm32"))]
+fn go_back(s: &mut Session, _p: &Value) -> Result<Value> {
+    let id = "file.recovery.goBack";
+    let d = s.doc()?;
+    if d.recovered.is_none() {
+        return Err(bad(id, "the presentation isn't one brought back after a crash"));
+    }
+    let (uid, path) = (d.uid, d.path.clone().ok_or_else(|| bad(id, "the presentation has no saved file to go back to"))?);
+    open_in_place_of(s, uid, &path)?;
+    if let Some(i) = s.documents().iter().position(|d| d.uid == uid) {
+        close_other(s, i);
+    }
+    s.sync_file_guards();
+    Ok(json!({"path": path}))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn settle_change(_s: &mut Session, _p: &Value) -> Result<Value> {
+    Err(bad("file.settleChange", "the browser holds no files"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn go_back(_s: &mut Session, _p: &Value) -> Result<Value> {
+    Err(bad("file.recovery.goBack", "the browser keeps no copies"))
 }
 
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
@@ -614,6 +786,8 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
     let format = str_param(p, "format").unwrap_or(format_for_path(&path)).to_string();
+    #[cfg(not(target_arch = "wasm32"))]
+    s.let_go_of_file(&path);
     let st = s.doc()?;
     let scale = finite_scale(f64_or(p, "scale", 2.0));
     let transparent = bool_or(p, "transparentBackground", false);
@@ -789,7 +963,12 @@ fn recovery_open(s: &mut Session, _p: &Value) -> Result<Value> {
 fn recovery_discard(s: &mut Session, p: &Value) -> Result<Value> {
     let dir = recovery_dir(s)?;
     match p.get("uid").and_then(Value::as_u64) {
-        Some(uid) => crate::recovery::discard(&dir, uid),
+        Some(uid) => s.drop_recovery(uid),
+        None if bool_or(p, "open", false) => {
+            for uid in s.documents().iter().map(|d| d.uid).collect::<Vec<_>>() {
+                s.drop_recovery(uid);
+            }
+        }
         None => {
             for (uid, _) in crate::recovery::list(&dir) {
                 crate::recovery::discard(&dir, uid);
