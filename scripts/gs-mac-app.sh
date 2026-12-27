@@ -21,7 +21,7 @@ for bin in deckcraft deckcraft-cli; do
 done
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Licences"
 cp "$TARGET/deckcraft" "$APP/Contents/MacOS/Gradespace Slides"
 cp "$TARGET/deckcraft-cli" "$APP/Contents/MacOS/deckcraft-cli"
 cp "$ROOT/assets/app-icon/deckcraft.icns" "$APP/Contents/Resources/GradespaceSlides.icns"
@@ -32,10 +32,11 @@ FONTS="${CRAFT_FONTS_DIR:-}"
 if [[ -z "$FONTS" && -d "$ROOT/../craft-fonts/fonts" ]] && grep -qs CRAFT_FONTS_DIR "$ROOT/.cargo/config.toml"; then FONTS="$ROOT/../craft-fonts"; fi
 if [[ -n "$FONTS" ]]; then
   for f in "$FONTS"/fonts/*/OFL.txt; do
-    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/OFL-$(basename "$(dirname "$f")").txt"; fi
+    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/Licences/OFL-$(basename "$(dirname "$f")").txt"; fi
   done
 fi
-for doc in NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md; do cp "$ROOT/$doc" "$APP/Contents/Resources/$doc"; done
+# Every licence the app must carry, in one folder: ours, and that of each package built into it.
+python3 "$ROOT/scripts/gs-licences.py" deckcraft,deckcraft-cli "$APP/Contents/Resources/Licences"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
