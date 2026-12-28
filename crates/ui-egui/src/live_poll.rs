@@ -420,6 +420,22 @@ impl Default for LivePolls {
     }
 }
 
+/// Who can see what is written for the presenter on the slide, which the audience is watching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cues {
+    /// Presenter View is open and says it there, so the slide does not.
+    pub presenter: bool,
+    /// The mouse has just moved. On one screen that brings the keys up for a moment, as it does the show's buttons.
+    pub moved: bool,
+}
+
+impl Cues {
+    /// Whether the slide says which key to press.
+    fn keys(self) -> bool {
+        self.moved && !self.presenter
+    }
+}
+
 impl LivePolls {
     fn new(server: Option<Arc<dyn Server>>, manual: bool) -> Self {
         LivePolls {
@@ -635,7 +651,7 @@ impl LivePolls {
         poll_of(slide)?;
         let Some(view) = self.view(slide.id) else { return Some("Poll: press V to start".to_owned()) };
         Some(match (&view.code, &view.error) {
-            (None, Some(why)) => format!("Poll: {why}"),
+            (None, Some(why)) => format!("Poll: {why} Press V to try again"),
             (None, None) => "Poll: starting…".to_owned(),
             (Some(_), Some(_)) if view.open => {
                 format!("No connection to the polls server. {} so far, all safe. Trying again", answers(view.voters))
@@ -716,23 +732,26 @@ impl LivePolls {
         Some(Panel { rows: rows.collect() })
     }
 
-    /// Draws slide `index`'s poll over the slide at `srect`: a hint before it starts, then the
-    /// join panel and the bars. With `presenter` view open, trouble is told there and not to
-    /// the room.
-    pub fn paint(&mut self, painter: &Painter, srect: Rect, doc: &Presentation, index: usize, presenter: bool) {
+    /// Draws slide `index`'s poll over the slide at `srect`: the join panel and the bars once it
+    /// has started. What only the presenter needs follows `cues`.
+    pub fn paint(&mut self, painter: &Painter, srect: Rect, doc: &Presentation, index: usize, cues: Cues) {
         let Some(slide) = doc.slides.get(index) else { return };
         let k = srect.height() / 540.0;
         if is_scoreboard(slide) {
-            self.paint_scoreboard(painter, srect, doc, slide, k);
+            self.paint_scoreboard(painter, srect, doc, slide, k, cues);
             return;
         }
         let Some(poll) = poll_of(slide) else { return };
         if let Some(why) = self.problems.get(&slide.id) {
-            pill(painter, srect, k, &format!("{why} Press V to try again."), WARN);
+            if !cues.presenter {
+                pill(painter, srect, k, &format!("{why} Press V to try again."), WARN);
+            }
             return;
         }
         let Some(run) = self.runs.get_mut(&slide.id) else {
-            pill(painter, srect, k, "Live poll: press V to start", INK);
+            if cues.keys() {
+                pill(painter, srect, k, "Live poll: press V to start", INK);
+            }
             return;
         };
         let (live, tally, error, closed) = {
@@ -741,6 +760,7 @@ impl LivePolls {
         };
         let Some(live) = live else {
             match error {
+                Some(_) if cues.presenter => {}
                 Some(e) => pill(painter, srect, k, &format!("{} Press V to try again.", e.message()), WARN),
                 None => pill(painter, srect, k, "Starting the poll…", INK),
             }
@@ -757,8 +777,9 @@ impl LivePolls {
         let join_w = if closed { 0.0 } else { (inner.width() * 0.34).min(inner.height()) };
         let bars = Rect::from_min_max(inner.min, pos2(inner.max.x - join_w - if closed { 0.0 } else { 20.0 * k }, inner.max.y));
         let status = match (&error, closed) {
-            (Some(_), false) if !presenter => (format!("{} so far. The connection has dropped; trying again.", answers(tally.voters)), WARN),
-            (_, false) => (format!("Voting is open: {} so far. Press V to close it.", answers(tally.voters)), DIM),
+            (Some(_), false) if !cues.presenter => (format!("{} so far. The connection has dropped; trying again.", answers(tally.voters)), WARN),
+            (_, false) if cues.keys() => (format!("Voting is open: {} so far. Press V to close it.", answers(tally.voters)), DIM),
+            (_, false) => (format!("Voting is open: {} so far.", answers(tally.voters)), DIM),
             (_, true) => (format!("Voting has closed: {}.", answers(tally.voters)), DIM),
         };
         let head = line(painter, &status.0, 13.0 * k, status.1, bars.width());
@@ -817,9 +838,11 @@ impl LivePolls {
 
 impl LivePolls {
     /// The scoreboard over a scoreboard slide's text box: place, name and points, best first.
-    fn paint_scoreboard(&self, painter: &Painter, srect: Rect, doc: &Presentation, slide: &Slide, k: f32) {
+    fn paint_scoreboard(&self, painter: &Painter, srect: Rect, doc: &Presentation, slide: &Slide, k: f32, cues: Cues) {
         let Some((scores, players)) = self.scores() else {
-            pill(painter, srect, k, "The scores appear here once a quiz question has run in this show.", INK);
+            if cues.keys() {
+                pill(painter, srect, k, "The scores appear here once a quiz question has run in this show.", INK);
+            }
             return;
         };
         let panel = panel_rect(doc, slide, srect, "Gradespace scoreboard");
@@ -827,7 +850,8 @@ impl LivePolls {
         let inner = panel.shrink(20.0 * k);
         let open = self.open_run().is_some();
         let status = match (open, players) {
-            (true, _) => ("A question is still open. Press V to close it and count its points.".to_owned(), WARN),
+            (true, _) if cues.keys() => ("A question is still open. Press V to close it and count its points.".to_owned(), WARN),
+            (true, _) => ("A question is still open.".to_owned(), WARN),
             (false, 0) => ("Nobody typed a name, so there are no scores to show.".to_owned(), DIM),
             (false, n) => (people(n), DIM),
         };

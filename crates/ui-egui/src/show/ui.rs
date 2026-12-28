@@ -689,7 +689,12 @@ fn draw_slide(app: &mut SlideApp, ui: &mut Ui, show: &mut Show, f: &Fr, painter:
             let (framed, full_screen) = draw_videos(app, show, f, &sl, painter, &tex);
             draw_overlay(show, f, &sl, painter, &framed, full_screen);
             draw_media_controls(app, ui, show, f, &sl, painter);
-            app.polls.paint(painter, srect, f.doc, show.state.slide, show.presenter);
+            let cues = crate::live_poll::Cues { presenter: show.presenter, moved: show.pointer_awake(f.now) };
+            app.polls.paint(painter, srect, f.doc, show.state.slide, cues);
+            if cues.moved && !cues.presenter && show.poll_note.is_some() {
+                // Take the keys off the slide again once the mouse has been still.
+                ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            }
         }
         if sl.animating {
             ctx.request_repaint();

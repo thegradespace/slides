@@ -207,6 +207,63 @@ fn nothing_is_sent_until_v_then_votes_show_and_ending_the_show_ends_the_poll() {
     assert!(!h.state().polls.any());
 }
 
+/// Whether the last frame has `text` in it.
+fn says(h: &Harness<'_, SlideApp>, text: &str) -> bool {
+    fn within(shape: &egui::Shape, text: &str) -> bool {
+        match shape {
+            egui::Shape::Text(t) => t.galley.job.text.contains(text),
+            egui::Shape::Vec(v) => v.iter().any(|s| within(s, text)),
+            _ => false,
+        }
+    }
+    h.output().shapes.iter().any(|c| within(&c.shape, text))
+}
+
+/// Two positions, a frame apart: a movement is measured from where the pointer was.
+fn move_mouse(h: &mut Harness<'_, SlideApp>, x: f32) {
+    for x in [x, x + 10.0] {
+        h.event(egui::Event::PointerMoved(egui::pos2(x, 300.0)));
+        h.run_steps(1);
+    }
+}
+
+/// The audience is not told which keys to press: Presenter View says it, and on one screen the
+/// slide says it only while the mouse is moving.
+#[test]
+fn the_audience_is_not_told_which_key_to_press() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (start, close) = ("Live poll: press V to start", "Press V to close it");
+    let (mut h, _) = in_show("vote.example.org");
+    h.state_mut().show.as_mut().unwrap().presenter = false;
+    h.run_steps(20);
+    assert!(!says(&h, start), "the mouse is still");
+    move_mouse(&mut h, 400.0);
+    assert!(says(&h, start), "one screen, the mouse moved");
+    h.run_steps(20);
+    assert!(!says(&h, start), "still again");
+    press_v(&mut h);
+    h.run_steps(20);
+    assert!(says(&h, "Voting is open") && !says(&h, close));
+    move_mouse(&mut h, 500.0);
+    assert!(says(&h, close));
+
+    // With Presenter View open the slide never says it, nor what went wrong; Presenter View does.
+    let (mut h, fake) = in_show("vote.example.org");
+    h.state_mut().show.as_mut().unwrap().presenter = true;
+    move_mouse(&mut h, 400.0);
+    assert!(!says(&h, start) && says(&h, "Poll: press V to start"));
+    fake.0.lock().unwrap().down = true;
+    press_v(&mut h);
+    move_mouse(&mut h, 500.0);
+    assert!(!says(&h, "Press V to try again."), "not on the slide");
+    let note = h.state().show.as_ref().and_then(|s| s.poll_note.clone()).unwrap_or_default();
+    assert!(note.ends_with("Press V to try again"), "{note}");
+    fake.0.lock().unwrap().down = false;
+    press_v(&mut h);
+    move_mouse(&mut h, 600.0);
+    assert!(says(&h, "Voting is open") && !says(&h, close));
+}
+
 #[test]
 fn without_a_server_address_the_slide_says_so_and_sends_nothing() {
     let _gpu = crate::gpu_lock::gpu_lock();
@@ -488,6 +545,25 @@ fn names_are_called_deleted_only_when_the_server_says_so() {
         let said = h.state().toast.as_ref().map(|t| t.text.clone()).unwrap_or_default();
         assert_eq!(said.contains("has deleted its copy"), !down, "{said}");
         assert_eq!(said.contains("still on the polls server"), down, "{said}");
+    }
+}
+
+/// What the audience sees on a poll slide: pictures to look at.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_poll_slide() {
+    let Ok(dir) = std::env::var("GS_PICTURES") else { return };
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let (mut h, fake) = in_show("vote.example.org");
+    h.state_mut().show.as_mut().unwrap().presenter = false;
+    for name in ["before", "open"] {
+        h.run_steps(20);
+        h.render().expect("render").save(format!("{dir}/{name}-still.png")).unwrap();
+        move_mouse(&mut h, 400.0);
+        h.render().expect("render").save(format!("{dir}/{name}-moved.png")).unwrap();
+        press_v(&mut h);
+        fake.vote(0);
+        h.state_mut().polls.step_all();
     }
 }
 
