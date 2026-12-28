@@ -343,6 +343,9 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         ruler_markers(app, ui, &painter, avail, xf, &t);
     }
     pointer(app, ui, &resp, xf);
+    if let Some(d) = app.session.active() {
+        app.read_document(ui.ctx(), |shape| screen_rect(xf, &deckcraft_engine::cmd::xfrm_of(&d.doc, &d.selection, shape)));
+    }
     if !app.anim_preview_active() {
         overlays(app, ui, &painter, xf, &t);
         ime_output(app, ui, xf);

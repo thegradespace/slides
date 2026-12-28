@@ -2008,6 +2008,7 @@ fn slide_from(s: craft_pptx::Slide) -> deckcraft_model::Slide {
         animations: s.animations.into_iter().map(animation_from).collect(),
         notes: text_body_from(s.notes),
         has_notes_slide: s.has_notes_slide,
+        notes_page: None,
         comments: s.comments.into_iter().map(comment_from).collect(),
         color_map: s.color_map,
         tags: s.tags,

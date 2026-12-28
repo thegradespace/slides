@@ -51,6 +51,9 @@ pub struct Services {
     /// Asynchronous open dialog (web). The callback receives the purpose and the request id
     /// from [`SlideApp::begin_external_file`]; the chosen file arrives through `inbox`.
     pub open_async: Option<OpenAsyncFn>,
+    /// Open a file in the program the system has for it (the PDF Print makes), `false` when it can't. Without one the
+    /// file goes to the browser.
+    pub open_file: Option<Box<dyn FnMut(&str) -> bool>>,
     /// Hand bytes to the user as a named file (browser download).
     pub download: Option<DownloadFn>,
     /// Web, framed by a page that keeps the files (`?host=parent`): Save and Save As hand the

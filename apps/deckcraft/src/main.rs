@@ -141,6 +141,7 @@ fn services(native_wayland: bool) -> Services {
     // else. There, text goes through egui and pictures arrive as `PasteImage` events.
     let pasteboard = !native_wayland;
     Services {
+        open_file: Some(Box::new(deckcraft_ui_egui::open_outside)),
         pick_open: Some(Box::new(|purpose: &str| {
             let d = rfd::FileDialog::new();
             let d = match purpose {

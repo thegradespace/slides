@@ -112,6 +112,11 @@ impl SlideApp {
         }
     }
 
+    /// Whether keys go to the slide: nothing else is focused and nothing is open over it.
+    pub(super) fn canvas_has_keyboard(&self, ctx: &egui::Context) -> bool {
+        focused_widget(ctx).is_none() && !self.overlay_open(ctx)
+    }
+
     /// While slide text is being edited, the text owns the keyboard (#93). The focus on an ordinary widget (the ribbon
     /// button whose Space inserted the text box) would swallow every later key and end text entry, and with nothing
     /// focused (a ribbon field committed with Enter) Tab would leave the text. The document takes the focus; a text

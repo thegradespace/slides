@@ -13,6 +13,7 @@ use super::{
 mod clipboard;
 mod commands;
 mod control;
+mod document_access;
 mod document_focus;
 pub(crate) mod files;
 mod frame;

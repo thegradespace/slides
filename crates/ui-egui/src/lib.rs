@@ -76,6 +76,8 @@ mod state;
 pub use app::key_name;
 #[cfg(test)]
 use app::{OBJECTS_MARKER, system_clipboard_text, web_image_files};
+#[cfg(not(target_arch = "wasm32"))]
+pub use backstage::open_outside;
 use canvas::preview;
 pub use canvas::squiggles;
 pub use clock::{monotonic_secs, now_ms};

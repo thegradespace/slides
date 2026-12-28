@@ -114,7 +114,7 @@ fn licences_folder() -> Option<std::path::PathBuf> {
 /// Opens an email address in the mail program, or a folder in the file manager: the browser is the
 /// wrong place for either, and everything `ctx.open_url` opens goes there. `false` when it can't.
 #[cfg(not(target_arch = "wasm32"))]
-fn open_outside(target: &str) -> bool {
+pub fn open_outside(target: &str) -> bool {
     use std::process::{Command, Stdio};
     let program = if cfg!(target_os = "macos") {
         "/usr/bin/open"

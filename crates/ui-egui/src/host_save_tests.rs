@@ -211,3 +211,26 @@ fn a_damaged_file_from_the_page_saves_as_a_new_repaired_file() {
     app.save();
     assert_eq!(calls(&got), [("talk (Repaired).deckcraft".to_string(), true)]);
 }
+
+/// On a computer Print hands its PDF to the program the system has for it, not to the browser.
+#[test]
+fn print_opens_its_pdf_as_a_file() {
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = opened.clone();
+    let services = Services {
+        pick_save: Some(Box::new(|_: &str| None)),
+        open_file: Some(Box::new(move |path: &str| {
+            seen.borrow_mut().push((path.to_string(), std::fs::read(path).unwrap_or_default()));
+            true
+        })),
+        ..Default::default()
+    };
+    let mut session = Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let mut app = SlideApp::new(session, services);
+    assert!(app.print_pdf(json!({})));
+    assert!(app.pending_urls.is_empty(), "nothing goes to the browser");
+    let opened = opened.borrow();
+    assert_eq!(opened.len(), 1);
+    assert!(opened[0].1.starts_with(b"%PDF"));
+}

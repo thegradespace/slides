@@ -10,6 +10,7 @@
 mod cfb;
 mod chart_out;
 mod convert;
+mod notes_page;
 mod xml;
 
 pub use craft_pptx::MAX_TAG_BYTES;
@@ -472,6 +473,7 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, PptxError> {
     preflight_slides(bytes)?;
     let mut pres = craft_pptx::import(bytes, &DeckDefaults).map(convert::pres_from_craft)?;
     post_import_timing(bytes, &mut pres);
+    notes_page::read(bytes, &mut pres);
     Ok(pres)
 }
 
@@ -491,6 +493,7 @@ pub fn import_report(bytes: &[u8]) -> Result<(Presentation, Vec<String>, Vec<Str
     missing.extend(lost);
     let mut pres = convert::pres_from_craft(p);
     post_import_timing(bytes, &mut pres);
+    notes_page::read(bytes, &mut pres);
     Ok((pres, missing, warnings))
 }
 
@@ -501,6 +504,7 @@ pub fn import_with_chart_budget(bytes: &[u8], points: usize) -> Result<Presentat
     preflight_slides(bytes)?;
     let mut pres = craft_pptx::import_with_chart_budget(bytes, &DeckDefaults, points).map(convert::pres_from_craft)?;
     post_import_timing(bytes, &mut pres);
+    notes_page::read(bytes, &mut pres);
     Ok(pres)
 }
 
@@ -795,11 +799,24 @@ fn patch_large_geom_adjs(xml_bytes: &[u8], adjs: &[(u32, &[f64])]) -> Vec<u8> {
     xml.into_bytes()
 }
 
+/// The notes part of slide `i`, written at `slide`, with the rest of its page.
+fn patch_notes_page(p: &Presentation, pkg: &craft_opc::Package, slide: &str, i: usize) -> Option<(String, Vec<u8>)> {
+    let name = pkg.rels(slide).first("notesSlide")?.target.clone();
+    let master = pkg.rels(&name).first("notesMaster").and_then(|r| pkg.get(&r.target)).unwrap_or_default();
+    let number = p.slide_number(i) as usize;
+    let xml = notes_page::finish(pkg.get(&name)?, p.slides.get(i)?.notes_page.as_deref(), master, number)?;
+    Some((name, xml))
+}
+
 fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, PptxError> {
     let slide_media: Vec<Vec<(u32, &deckcraft_model::MediaClip)>> = p.slides.iter().map(|s| collect_export_media(&s.shapes)).collect();
     let slide_grp_pics: Vec<std::collections::HashSet<u32>> = p.slides.iter().map(|s| collect_grp_fill_pic_spids(&s.shapes)).collect();
     let slide_adjs: Vec<Vec<(u32, &[f64])>> = p.slides.iter().map(|s| collect_large_geom_adjs(&s.shapes)).collect();
-    if slide_media.iter().all(Vec::is_empty) && slide_grp_pics.iter().all(std::collections::HashSet::is_empty) && slide_adjs.iter().all(Vec::is_empty)
+    let notes = p.slides.iter().any(|s| !s.notes.is_empty() || s.has_notes_slide);
+    if !notes
+        && slide_media.iter().all(Vec::is_empty)
+        && slide_grp_pics.iter().all(std::collections::HashSet::is_empty)
+        && slide_adjs.iter().all(Vec::is_empty)
     {
         return Ok(bytes);
     }
@@ -817,6 +834,9 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
             let grp_pics = slide_grp_pics.get(i);
             let adjs = slide_adjs.get(i).map(Vec::as_slice).unwrap_or(&[]);
             let need_grp = grp_pics.is_some_and(|g| !g.is_empty());
+            if notes && let Some(target) = s.attr_local("r:id").and_then(|rid| pres_rels.target(rid)) {
+                patches.extend(patch_notes_page(p, &pkg, target, i));
+            }
             if media.is_empty() && !need_grp && adjs.is_empty() {
                 continue;
             }

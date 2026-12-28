@@ -21,6 +21,8 @@ use crate::theme::{self, Tokens};
 
 mod files;
 mod help;
+#[cfg(not(target_arch = "wasm32"))]
+pub use help::open_outside;
 mod info;
 mod print;
 mod rail;

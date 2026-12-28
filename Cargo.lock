@@ -2513,7 +2513,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "bytemuck",
  "emath",
@@ -2522,7 +2522,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2557,7 +2557,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "accesskit",
  "ahash",
@@ -2576,7 +2576,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2595,7 +2595,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -2621,7 +2621,7 @@ dependencies = [
 [[package]]
 name = "egui_extras"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "ahash",
  "egui",
@@ -2634,7 +2634,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2647,7 +2647,7 @@ dependencies = [
 [[package]]
 name = "egui_kittest"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "dify",
  "eframe",
@@ -2673,7 +2673,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "bytemuck",
 ]
@@ -2754,7 +2754,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2780,7 +2780,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 
 [[package]]
 name = "equator"
@@ -9258,14 +9258,14 @@ dependencies = [
 [[patch.unused]]
 name = "egui_demo_lib"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 
 [[patch.unused]]
 name = "egui_inspection"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"
 
 [[patch.unused]]
 name = "egui_system_font_provider"
 version = "0.37.0"
-source = "git+https://github.com/thegradespace/egui.git?rev=adaa2f852eded710a90123618518da0a394e4a3d#adaa2f852eded710a90123618518da0a394e4a3d"
+source = "git+https://github.com/thegradespace/egui.git?rev=bd61a14d0ed0c62047e50fe4574f2cd60022d6eb#bd61a14d0ed0c62047e50fe4574f2cd60022d6eb"

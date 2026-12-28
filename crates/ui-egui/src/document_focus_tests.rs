@@ -230,3 +230,28 @@ fn every_view_draws_the_document_and_the_file_tab_takes_its_focus() {
     assert!(!h.state().backstage_open(), "Escape leaves the File tab");
     assert_eq!(focused(&h), Some(document_id()), "and the slide has the keyboard again");
 }
+
+/// A screen reader gets the slide and its shapes with their text, and the text being edited as a text field with the
+/// focus.
+#[test]
+fn a_screen_reader_gets_the_slide_and_its_shapes() {
+    use egui_kittest::kittest::NodeT as _;
+    let mut h = harness();
+    let rect = json!([100.0, 100.0, 400.0, 80.0]);
+    let id = h.state_mut().session.execute("insert.textBox", &json!({"rect": rect, "text": "Bring a coat"})).unwrap()["id"].clone();
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Group, "Slide 1 of 1").is_some(), "the canvas is named by its slide");
+    let read = |h: &Harness<'_, SlideApp>| {
+        let found = h
+            .query_all(egui_kittest::kittest::By::new().value("Bring a coat"))
+            .map(|n| (n.accesskit_node().role(), n.accesskit_node().is_focused()))
+            .collect::<Vec<_>>();
+        found.into_iter().filter(|(role, _)| *role != Role::TextRun).collect::<Vec<_>>()
+    };
+    h.state_mut().session.execute("edit.deselect", &json!({})).unwrap();
+    h.run_steps(2);
+    assert_eq!(read(&h), [(Role::Label, false)]);
+    h.state_mut().session.execute("edit.select", &json!({"ids": [id]})).unwrap();
+    h.run_steps(2);
+    assert_eq!(read(&h), [(Role::Label, true)], "a selected shape is read");
+}

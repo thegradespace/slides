@@ -128,3 +128,65 @@ fn empty_notes_slide_is_preserved_on_save_and_reopen() {
     let mut z2 = zip::ZipArchive::new(Cursor::new(saved_again)).expect("zip");
     assert!(z2.by_name(NOTES).is_ok(), "empty notes slide part is kept on subsequent export");
 }
+
+/// `bytes` with the notes part changed by `edit`.
+fn with_notes(bytes: &[u8], edit: impl Fn(&str) -> String) -> Vec<u8> {
+    let mut src = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..src.len() {
+        let mut f = src.by_index(i).expect("entry");
+        let name = f.name().to_string();
+        let mut data = vec![];
+        f.read_to_end(&mut data).expect("read");
+        if name == NOTES {
+            data = edit(std::str::from_utf8(&data).expect("utf-8")).into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default()).expect("start");
+        out.write_all(&data).expect("write");
+    }
+    out.finish().expect("finish").into_inner()
+}
+
+fn notes_xml(bytes: &[u8]) -> String {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
+    let mut xml = String::new();
+    z.by_name(NOTES).expect("notes part").read_to_string(&mut xml).expect("utf-8");
+    xml
+}
+
+const NUMBER: &str = r#"<p:sp><p:nvSpPr><p:cNvPr id="9" name="Slide Number Placeholder 3"><a:extLst><a:ext uri="{X}"><a16:creationId xmlns:a16="urn:a16" id="{Y}"/></a:ext></a:extLst></p:cNvPr><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldNum" sz="quarter" idx="10"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{ACD30C55-053B-4B45-A537-EB90960D3A22}" type="slidenum"><a:rPr lang="en-GB"/><a:t>1</a:t></a:fld></a:p></p:txBody></p:sp>"#;
+const BOX: &str = r#"<p:sp><p:nvSpPr><p:cNvPr id="9" name="Reminder"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr><a:hlinkClick r:id="rId9"/></a:rPr><a:t>Ask &amp; wait</a:t></a:r><a:r><a:t> </a:t></a:r></a:p></p:txBody></p:sp>"#;
+const PLACE: &str = r#"<p:spPr><a:xfrm><a:off x="11" y="22"/><a:ext cx="33" cy="44"/></a:xfrm></p:spPr>"#;
+
+#[test]
+fn a_notes_page_keeps_its_number_text_boxes_and_places() {
+    let page = with_notes(&deck(), |x| x.replacen("<p:spPr/>", PLACE, 1).replace("</p:spTree>", &format!("{NUMBER}{BOX}</p:spTree>")));
+    let mut p = deckcraft_pptx::import(&page).expect("import");
+    // Editing the notes leaves the rest of the page alone.
+    Arc::make_mut(&mut p.slides[0]).notes = TextBody::from_text("Changed");
+    let saved = deckcraft_pptx::export(&p).expect("export");
+    let xml = notes_xml(&saved);
+    assert!(xml.contains("<a:t>Changed</a:t>"), "{xml}");
+    assert_eq!(xml.matches(r#"type="slidenum""#).count(), 1, "{xml}");
+    assert!(xml.contains(r#"<p:cNvPr id="4" name="Slide Number Placeholder 3"/>"#) && xml.contains(r#"<p:cNvPr id="5" name="Reminder"/>"#), "{xml}");
+    assert!(xml.contains("<a:t>Ask &amp; wait</a:t>") && xml.contains("<a:t> </a:t>"), "{xml}");
+    assert_eq!(xml.matches(PLACE).count(), 1, "only the slide picture was moved: {xml}");
+    assert!(xml.find(PLACE) < xml.find("Notes Placeholder"), "{xml}");
+    // Nothing that points at a part the page no longer has.
+    assert!(!xml.contains("hlinkClick") && !xml.contains("a16"), "{xml}");
+    let again = deckcraft_pptx::import(&saved).expect("reopen");
+    assert_eq!(notes_xml(&deckcraft_pptx::export(&again).expect("export")), xml, "a second save changes nothing");
+}
+
+#[test]
+fn only_new_notes_pages_are_given_a_number() {
+    let mut p = defaults::new_presentation(None);
+    p.first_slide_number = 7;
+    Arc::make_mut(&mut p.slides[0]).notes = TextBody::from_text("New");
+    let xml = notes_xml(&deckcraft_pptx::export(&p).expect("export"));
+    assert!(xml.contains(r#"type="slidenum""#) && xml.contains("<a:t>7</a:t>"), "{xml}");
+    // One that was opened without a number stays without.
+    let p = deckcraft_pptx::import(&deck()).expect("import");
+    let xml = notes_xml(&deckcraft_pptx::export(&p).expect("export"));
+    assert!(!xml.contains("slidenum"), "{xml}");
+}

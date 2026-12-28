@@ -623,6 +623,22 @@ pub struct Comment {
     pub shape: Option<ShapeId>,
 }
 
+/// What an opened file's notes page holds besides the notes text, kept as PresentationML so that
+/// saving puts it back: the slide number, header, footer and date, and text boxes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NotesPage {
+    /// The slide picture's own place (`p:spPr`), when it isn't the notes master's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+    /// The notes text's own place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// The other shapes (`p:sp`), back to front.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Slide {
@@ -640,6 +656,9 @@ pub struct Slide {
     /// Whether the slide has an associated notes slide even if its text is empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_notes_slide: bool,
+    /// The rest of the notes page of an opened file; `None` for notes written here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes_page: Option<Box<NotesPage>>,
     pub comments: Vec<Comment>,
     /// `clrMapOvr`: a colour map replacing the layout's or master's (`bg1`→`dk1`…); None follows
     /// the layout.
@@ -667,6 +686,7 @@ impl Default for Slide {
             animations: vec![],
             notes: TextBody::default(),
             has_notes_slide: false,
+            notes_page: None,
             comments: vec![],
             color_map: None,
             tags: vec![],
