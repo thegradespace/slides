@@ -103,6 +103,9 @@ pub struct UiState {
     pub comment_focus: Option<(usize, usize)>,
     /// Quick Access Toolbar buttons, left to right.
     pub qat: Vec<qat::QatItem>,
+    /// The services the Assistant may send to without asking again (Claude, OpenAI): each is asked
+    /// about once, and again after its key is removed.
+    pub assistant_agreed: [bool; 2],
 }
 
 impl Default for UiState {
@@ -139,6 +142,7 @@ impl Default for UiState {
             grayscale: false,
             comment_focus: None,
             qat: qat::defaults(),
+            assistant_agreed: [false; 2],
         }
     }
 }

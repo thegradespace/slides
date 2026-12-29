@@ -312,6 +312,7 @@ pub fn remove_key(app: &mut SlideApp, provider: Provider) {
     if provider == Provider::OpenAi {
         app.assistant.pictures = false;
     }
+    app.ui.assistant_agreed[slot(provider)] = false;
     refresh_saved(app);
 }
 
@@ -393,8 +394,28 @@ pub fn deck_slides(app: &SlideApp) -> Vec<(usize, SlideSpec)> {
     (start..n.min(start + ai::MAX_REVISE)).filter_map(|i| slide_spec(d, i).map(|s| (i, s))).collect()
 }
 
-/// Puts `job` on the "Ready to send" card.
-pub fn plan(app: &mut SlideApp, job: Job) {
+/// The services a request goes to now: Claude, and OpenAI when pictures are on.
+fn goes_to(app: &mut SlideApp) -> [bool; 2] {
+    let pictures = app.assistant.pictures && connected(app, Provider::OpenAi);
+    let mut to = [false; 2];
+    to[slot(Provider::Claude)] = true;
+    to[slot(Provider::OpenAi)] = pictures;
+    to
+}
+
+/// Whether Enter was pressed in `field` to send it. Its line-break key is [`NEW_LINE`].
+fn sends(ui: &Ui, field: &egui::Response) -> bool {
+    field.has_focus()
+        && ui.input(|i| {
+            i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. } if !modifiers.shift))
+        })
+}
+
+/// Starts a new line in the boxes where Enter sends.
+const NEW_LINE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter);
+
+/// Sends `job`, or puts it on the "Ready to send" card when it goes to a service for the first time.
+pub fn plan(app: &mut SlideApp, job: Job, ctx: Option<&egui::Context>) {
     follow(app);
     let st = &mut app.assistant;
     st.asked = None;
@@ -405,12 +426,19 @@ pub fn plan(app: &mut SlideApp, job: Job) {
     st.error = None;
     st.message = None;
     st.planned = Some(job);
+    if goes_to(app).iter().zip(app.ui.assistant_agreed).all(|(to, agreed)| agreed || !to) {
+        confirm(app, ctx);
+    }
 }
 
-/// Send, from the "Ready to send" card.
+/// Send, from the "Ready to send" card. The services it goes to are not asked about again.
 pub fn confirm(app: &mut SlideApp, ctx: Option<&egui::Context>) {
     follow(app);
+    let goes_to_now = goes_to(app);
     if let Some(job) = app.assistant.planned.take() {
+        for (agreed, to) in app.ui.assistant_agreed.iter_mut().zip(goes_to_now) {
+            *agreed |= to;
+        }
         send(app, job, ctx);
     }
 }
@@ -674,9 +702,12 @@ fn build(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     let field = egui::TextEdit::multiline(&mut st.request)
         .hint_text("Say what you want: what it is for, who will see it and how it should look. For example: a 10-minute talk for Year 9 on the northern lights, dark blue with green accents")
         .desired_rows(3)
-        .desired_width(f32::INFINITY);
+        .desired_width(f32::INFINITY)
+        .return_key(NEW_LINE);
     let r = ui.add_enabled(!busy, field);
+    let enter = sends(ui, &r) && !busy && !st.request.trim().is_empty();
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "What the presentation is for"));
+    dim(ui, t, "Enter sends it. Shift+Enter starts a new line.");
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         if chip(ui, t, "−", !busy && st.count > MIN_SLIDES, false).on_hover_text("Fewer slides").clicked() {
@@ -708,10 +739,10 @@ fn build(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
             go = primary(ui, t, "Build it", ready).on_hover_text("Plans, writes and designs the slides in one go").clicked();
             first = secondary(ui, t, "Plan the outline", ready).on_hover_text("Shows you the slide titles to check first").clicked();
         });
-        if go {
-            plan(app, Job::Build);
+        if go || enter {
+            plan(app, Job::Build, Some(ui.ctx()));
         } else if first {
-            plan(app, Job::Outline);
+            plan(app, Job::Outline, Some(ui.ctx()));
         }
         return;
     }
@@ -750,9 +781,9 @@ fn build(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
         });
     });
     if make {
-        plan(app, Job::Slides);
-    } else if again {
-        plan(app, Job::Outline);
+        plan(app, Job::Slides, Some(ui.ctx()));
+    } else if again || enter {
+        plan(app, Job::Outline, Some(ui.ctx()));
     }
 }
 
@@ -797,9 +828,11 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     } else {
         "Say what should change. For example: add a chart of these numbers, redesign it with a dark blue background and a gold band"
     };
-    let field = egui::TextEdit::multiline(&mut st.instruction).hint_text(hint).desired_rows(2).desired_width(f32::INFINITY);
+    let field = egui::TextEdit::multiline(&mut st.instruction).hint_text(hint).desired_rows(2).desired_width(f32::INFINITY).return_key(NEW_LINE);
     let r = ui.add_enabled(!busy, field);
+    let enter = sends(ui, &r);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "What should change"));
+    dim(ui, t, "Enter sends it. Shift+Enter starts a new line.");
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         let quick: &[&str] = if whole {
@@ -822,9 +855,9 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
     ui.add_space(8.0);
     let ready = !busy && !st.instruction.trim().is_empty();
     let label = if whole { "Suggest changes" } else { "Suggest a change" };
-    if st.proposal.is_none() && primary(ui, t, label, ready).clicked() {
+    if st.proposal.is_none() && (primary(ui, t, label, ready).clicked() || (enter && ready)) {
         let job = if whole { Job::Revise { deck: deck_slides(app) } } else { Job::Edit { index, before } };
-        plan(app, job);
+        plan(app, job, Some(ui.ctx()));
         return;
     }
     let Some(p) = app.assistant.proposal.clone() else { return };
@@ -864,7 +897,7 @@ fn edit(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, openai: bool) {
             Some(c) if !p.whole => Job::Edit { index: c.index, before: c.before },
             _ => Job::Revise { deck: deck_slides(app) },
         };
-        plan(app, job);
+        plan(app, job, Some(ui.ctx()));
     } else if no {
         app.assistant.proposal = None;
     }
@@ -976,6 +1009,8 @@ fn ready_card(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
             go = primary(ui, t, "Send", true).clicked();
             cancel = secondary(ui, t, "Cancel", true).clicked();
         });
+        ui.add_space(4.0);
+        dim(ui, t, "You are asked this once for each service. After that, requests go straight away.");
     });
     if go {
         confirm(app, Some(ui.ctx()));

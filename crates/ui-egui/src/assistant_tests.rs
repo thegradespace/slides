@@ -88,14 +88,14 @@ fn an_outline_then_slides_are_one_undo_step_after_the_current_slide() {
     app.assistant.request = "A talk on the northern lights".into();
     app.assistant.count = 3;
     app.assistant.pictures = true;
-    assistant::plan(&mut app, Job::Outline);
+    assistant::plan(&mut app, Job::Outline, None);
     assert_eq!(app.assistant.sent, 0, "nothing goes before Send");
     assistant::confirm(&mut app, None);
     settle(&mut app);
     assert_eq!(app.assistant.outline, ["The northern lights", "The Sun sends particles", "Earth steers them"]);
 
     let (before, undo) = (slides(&app), undo_len(&app));
-    assistant::plan(&mut app, Job::Slides);
+    assistant::plan(&mut app, Job::Slides, None);
     assistant::confirm(&mut app, None);
     settle(&mut app);
     assert_eq!(app.assistant.error, None);
@@ -118,7 +118,7 @@ fn without_an_openai_key_no_picture_is_asked_for() {
     let mut app = app(true, false);
     app.assistant.pictures = true; // left on from before the key was removed
     app.assistant.outline = vec!["A".into(), "B".into(), "C".into()];
-    assistant::plan(&mut app, Job::Slides);
+    assistant::plan(&mut app, Job::Slides, None);
     assistant::confirm(&mut app, None);
     settle(&mut app);
     // With no key, pictures are off: the slides come without the picture asked for.
@@ -132,7 +132,7 @@ fn without_an_openai_key_no_picture_is_asked_for() {
 fn an_answer_waits_for_the_presentation_it_is_about() {
     let mut app = app(true, false);
     app.assistant.outline = vec!["A".into(), "B".into(), "C".into()];
-    assistant::plan(&mut app, Job::Slides);
+    assistant::plan(&mut app, Job::Slides, None);
     assistant::confirm(&mut app, None);
     let first = app.session.active().unwrap().uid;
     let count = |app: &SlideApp| app.session.documents().iter().find(|d| d.uid == first).unwrap().doc.slides.len();
@@ -160,7 +160,7 @@ fn an_edit_is_shown_then_accepted_in_place() {
     let (index, before) = assistant::current_slide(&app).unwrap();
     assert_eq!((index, before.title.as_str(), before.body.as_slice()), (1, "Keep me", ["First point".to_owned()].as_slice()));
     app.assistant.instruction = "Make the title a question".into();
-    assistant::plan(&mut app, Job::Edit { index, before });
+    assistant::plan(&mut app, Job::Edit { index, before }, None);
     assistant::confirm(&mut app, None);
     settle(&mut app);
     let p = app.assistant.proposal.clone().expect("a proposal");
@@ -181,7 +181,7 @@ fn a_whole_presentation_change_is_proposed_then_accepted() {
     app.assistant.instruction = "Shorter bullets everywhere".into();
     let deck = assistant::deck_slides(&app);
     assert_eq!(deck.len(), 2);
-    assistant::plan(&mut app, Job::Revise { deck });
+    assistant::plan(&mut app, Job::Revise { deck }, None);
     assistant::confirm(&mut app, None);
     settle(&mut app);
     let p = app.assistant.proposal.clone().expect("a proposal");
@@ -200,7 +200,7 @@ fn an_edit_adds_a_chart_to_the_slide() {
     let mut app = app(true, false);
     let (index, before) = assistant::current_slide(&app).unwrap();
     app.assistant.instruction = "Add a chart of sightings".into();
-    assistant::plan(&mut app, Job::Edit { index, before });
+    assistant::plan(&mut app, Job::Edit { index, before }, None);
     assistant::confirm(&mut app, None);
     settle(&mut app);
     assistant::accept(&mut app);
@@ -300,7 +300,7 @@ fn it_asks_then_goes_on_with_the_answers() {
     app.assistant.count = 3;
     app.assistant.request = "Something vague".into();
     let before = slides(&app);
-    assistant::plan(&mut app, Job::Build);
+    assistant::plan(&mut app, Job::Build, None);
     assistant::confirm(&mut app, None);
     settle(&mut app);
     assert_eq!(app.assistant.error, None, "a question is not an error");
@@ -317,7 +317,7 @@ fn it_asks_then_goes_on_with_the_answers() {
     assert_eq!(slides(h.state()), before + 3);
     assert_eq!(h.state().assistant.sent, 2);
     // A new request starts without the old answers.
-    assistant::plan(h.state_mut(), Job::Build);
+    assistant::plan(h.state_mut(), Job::Build, None);
     assert!(h.state().assistant.answers.is_empty());
 }
 
@@ -344,4 +344,41 @@ fn a_long_outline_scrolls_to_its_buttons() {
     }
     let end = h.get_by_label("Plan again").rect();
     assert!(end.bottom() <= 600.0, "the buttons came into view: {start:?} to {end:?}");
+}
+
+/// Enter sends and Shift+Enter does not; each service is asked about once.
+#[test]
+fn enter_sends_and_each_service_is_asked_about_once() {
+    let mut app = app(true, true);
+    app.assistant.tab = Tab::Build;
+    app.assistant.count = 3;
+    app.assistant.pictures = false;
+    app.assistant.request = "A talk".into();
+    let mut h = harness(app);
+    let press = |h: &mut Harness<'static, SlideApp>, modifiers: egui::Modifiers| {
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers });
+        }
+        h.run_steps(3);
+    };
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "What the presentation is for").click();
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::SHIFT);
+    assert!(h.state().assistant.request.contains('\n') && h.state().assistant.planned.is_none(), "Shift+Enter starts a new line");
+    press(&mut h, egui::Modifiers::NONE);
+    assert_eq!(h.state().assistant.planned, Some(Job::Build), "the first request waits for Send");
+    let app = h.state_mut();
+    assistant::confirm(app, None);
+    settle(app);
+    assistant::plan(app, Job::Outline, None);
+    assert!(app.assistant.planned.is_none() && app.assistant.running.is_some(), "the next one goes straight away");
+    settle(app);
+    app.assistant.pictures = true;
+    assistant::plan(app, Job::Outline, None);
+    assert!(app.assistant.planned.is_some(), "OpenAI is asked about on its own");
+    assistant::confirm(app, None);
+    settle(app);
+    assert_eq!(app.ui.assistant_agreed, [true; 2]);
+    assistant::remove_key(app, Provider::Claude);
+    assert_eq!(app.ui.assistant_agreed, [false, true], "removing a key takes the yes back");
 }
