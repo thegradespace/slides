@@ -1004,6 +1004,18 @@ pub struct KeptPart {
     pub from_root: bool,
 }
 
+/// A package part that is not XML: the file's preview picture, or the printer settings saved
+/// with it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KeptFile {
+    /// The preview picture; printer settings otherwise.
+    pub preview: bool,
+    /// File name extension, lower case.
+    pub extension: String,
+    pub content_type: String,
+    pub data: Arc<Vec<u8>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Presentation {
@@ -1041,6 +1053,9 @@ pub struct Presentation {
     /// sensitivity label and custom document properties.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kept_parts: Vec<KeptPart>,
+    /// The file's preview picture and printer settings, put back when it is saved as PowerPoint.
+    #[serde(skip)]
+    pub kept_files: Vec<KeptFile>,
     /// Drawing guides (View › Guides), shared by every slide (`p:guideLst` in viewProps).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<DrawGuide>,

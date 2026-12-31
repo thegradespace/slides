@@ -89,3 +89,47 @@ fn custom_xml_label_and_custom_properties_survive_save() {
     let again = deckcraft_pptx::import(&saved).expect("reimport");
     assert_eq!(again.kept_parts, p.kept_parts);
 }
+
+const PRINTER: &[u8] = &[0, 1, 2, 0xff, 0xfe, b'<', b'&', 0];
+
+/// The preview picture is there after saving, drawn from the first slide as it is now, and the
+/// printer settings come back byte for byte, through two saves.
+#[test]
+fn preview_picture_and_printer_settings_survive_two_saves() {
+    use deckcraft_model::KeptFile;
+    let old_picture = b"\x89PNG not the slide any more".to_vec();
+    let mut s = Session::new();
+    deckcraft_engine::sample::open_sample(&mut s).expect("sample");
+    let mut p = s.doc().expect("doc").doc.as_ref().clone();
+    p.kept_files = vec![
+        KeptFile { preview: true, extension: "png".into(), content_type: "image/png".into(), data: old_picture.clone().into() },
+        KeptFile {
+            preview: false,
+            extension: "bin".into(),
+            content_type: "application/vnd.openxmlformats-officedocument.presentationml.printerSettings".into(),
+            data: PRINTER.to_vec().into(),
+        },
+    ];
+    let mut bytes = deckcraft_pptx::export(&p).expect("export");
+    assert_eq!(deckcraft_pptx::import(&bytes).expect("import").kept_files, p.kept_files);
+    for _ in 0..2 {
+        let doc = deckcraft_pptx::import(&bytes).expect("import");
+        bytes = deckcraft_engine::cmd::file::save_bytes(&doc, "pptx").expect("save");
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes.clone())).expect("zip");
+        let mut part = |name: &str| {
+            let mut data = Vec::new();
+            z.by_name(name).unwrap_or_else(|_| panic!("{name} is missing")).read_to_end(&mut data).expect("read");
+            data
+        };
+        assert_eq!(part("ppt/printerSettings/printerSettings1.bin"), PRINTER);
+        let img = image::load_from_memory(&part("docProps/thumbnail.jpeg")).expect("a picture");
+        assert_eq!(img.width(), 256);
+        for (rels, target) in
+            [("_rels/.rels", "docProps/thumbnail.jpeg"), ("ppt/_rels/presentation.xml.rels", "printerSettings/printerSettings1.bin")]
+        {
+            assert_eq!(String::from_utf8(part(rels)).expect("utf8").matches(target).count(), 1);
+        }
+    }
+    let plain = deckcraft_engine::cmd::file::save_bytes(&s.doc().expect("doc").doc, "pptx").expect("save");
+    assert!(deckcraft_pptx::import(&plain).expect("import").kept_files.is_empty(), "a new deck gets none");
+}

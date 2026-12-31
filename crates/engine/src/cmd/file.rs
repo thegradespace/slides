@@ -425,10 +425,35 @@ fn report_damage(s: &mut Session, damaged: &Damage) -> Result<()> {
     Ok(())
 }
 
+/// Width in pixels of the preview picture PowerPoint keeps in a file.
+const PREVIEW_WIDTH: f64 = 256.0;
+
+/// `doc` with its preview picture drawn again from the first slide, so the file never shows a
+/// slide that has since changed. `None` for a deck that came without one, or has no slides.
+fn with_fresh_preview(doc: &Presentation) -> Option<Presentation> {
+    let at = doc.kept_files.iter().position(|f| f.preview)?;
+    if doc.slides.is_empty() {
+        return None;
+    }
+    let scale = finite_scale(PREVIEW_WIDTH / doc.slide_size.width.max(1.0));
+    let img = deckcraft_render::render_slide(doc, 0, &deckcraft_render::RenderOpts { scale, ..Default::default() });
+    let mut doc = doc.clone();
+    *doc.kept_files.get_mut(at)? = deckcraft_model::KeptFile {
+        preview: true,
+        extension: "jpeg".into(),
+        content_type: "image/jpeg".into(),
+        data: std::sync::Arc::new(img.to_jpeg(85)),
+    };
+    Some(doc)
+}
+
 /// Encode the presentation in `format` (`deckcraft`, `pptx`, `potx`, `ppsx`, `outline`, `markdown`, `rtf`, `pdf`, `gif`).
 pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
     match format {
-        f @ ("pptx" | "potx" | "ppsx") => deckcraft_pptx::export_as(doc, f).map_err(|e| EngineError::Other(e.to_string())),
+        f @ ("pptx" | "potx" | "ppsx") => {
+            let fresh = with_fresh_preview(doc);
+            deckcraft_pptx::export_as(fresh.as_ref().unwrap_or(doc), f).map_err(|e| EngineError::Other(e.to_string()))
+        }
         "outline" | "txt" => Ok(deckcraft_format::slides_to_outline(doc).into_bytes()),
         "markdown" | "md" => Ok(deckcraft_format::slides_to_markdown(doc).into_bytes()),
         "rtf" => Ok(deckcraft_format::rtf::slides_to_rtf(doc).into_bytes()),

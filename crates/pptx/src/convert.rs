@@ -2337,6 +2337,7 @@ pub(crate) fn pres_from_craft(p: craft_pptx::Presentation) -> deckcraft_model::P
                 from_root: k.from_root,
             })
             .collect(),
+        kept_files: Vec::new(),
         guides: p.guides.into_iter().map(|g| deckcraft_model::DrawGuide { vertical: g.vertical, pos: g.pos }).collect(),
         raw_ext: p.raw_ext,
     }
