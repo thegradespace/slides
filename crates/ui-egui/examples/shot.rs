@@ -100,6 +100,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let name = &tab[4..];
             app.ui.tab = name[..1].to_uppercase() + &name[1..];
         }
+        // The card that asks for a star or a tip.
+        Some("support") => {
+            app.run("app.support", serde_json::json!({}))?;
+        }
         Some("icons") => return icon_sheet(&out, dark),
         Some(v) if v == "show" || v.starts_with("show:") => {}
         // `guard:changed`, `guard:kept`…: a bar about the open file, or the question it leads to.

@@ -451,6 +451,14 @@ fn main() -> eframe::Result {
                 app.services.screens = Some(Box::new(screens::WinitScreens(window)));
             }
             load_prefs(&mut app);
+            // The card that asks for a star or a tip: one record for all the Gradespace apps.
+            if std::env::var_os("DECKCRAFT_NO_PREFS").is_none()
+                && !nightly
+                && let Some(dir) = app_dirs::config_dir()
+            {
+                let names = [app_dirs::PRODUCT_FOLDER, app_dirs::PRODUCT_FOLDER_LINUX];
+                app.set_support_record(deckcraft_ui_egui::support::shared_record(&dir, &names));
+            }
             // Gradespace Slides: no update check at start. Help > Check for Updates… is answered
             // locally (`updates_ui::gradespace_check`): upstream's releases would replace this program.
             // Open presentations' files are held while they are open. Runs without preferences

@@ -35,6 +35,17 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui) {
             }
         });
     });
+    card(ui, "Support Gradespace", |ui| {
+        line(ui, crate::support::WORDS);
+        ui.horizontal_wrapped(|ui| {
+            if button(ui, "Star on GitHub") {
+                ask = Some(Ask::Open(brand::SOURCE_URL.to_string()));
+            }
+            if button(ui, "Leave a tip") {
+                ask = Some(Ask::Open(crate::support::TIP_URL.to_string()));
+            }
+        });
+    });
     card(ui, "Privacy", |ui| {
         for text in [
             "Your presentations stay on this computer. There is no account and no tracking.",

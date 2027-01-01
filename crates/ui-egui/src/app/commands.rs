@@ -40,6 +40,7 @@ impl SlideApp {
             Err(e) => self.set_status(e.clone()),
         }
         self.drain_requests();
+        crate::support::after(self, id, &r);
         r
     }
 
@@ -229,6 +230,7 @@ impl SlideApp {
                 }
                 return Ok(json!({"printed": self.print_pdf(p.clone())}));
             }
+            "app.support" => self.show_support(),
             "app.about" => self.dialog = Some(dialogs::Dialog::new("about")),
             "app.checkUpdates" => {
                 // Nightly is updated by ArtCraft Launcher; its stable updater must stay idle.

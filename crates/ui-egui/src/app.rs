@@ -65,6 +65,7 @@ impl SlideApp {
             status: None,
             opening: None,
             toast: None,
+            support: crate::support::State::default(),
             fonts_noted: Default::default(),
             perf: Perf { frame_ms: 0.0, render_ms: 0.0, fps: 0.0 },
             synthetic: vec![],
@@ -367,6 +368,7 @@ impl SlideApp {
         crate::poll_results::follow(self);
         toast::note_missing_fonts(self);
         toast::show(self, &ctx);
+        crate::support::show(self, &ctx);
         dialogs::show(self, &ctx);
         #[cfg(not(target_arch = "wasm32"))]
         updates_ui::show(self, &ctx);
