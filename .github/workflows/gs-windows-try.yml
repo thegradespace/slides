@@ -28,8 +28,9 @@ jobs:
           sparse-checkout: .github
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: gradespace-slides-windows-x64-signed
-          run-id: 53126084146
+          name: gradespace-write-windows-x64-signed
+          run-id: 53126074409
+          repository: thegradespace/write
           github-token: ${{ github.token }}
           path: installer
       - name: Use a UK region, like the people who will use it
@@ -37,7 +38,7 @@ jobs:
           Set-Culture en-GB
           Set-WinHomeLocation -GeoId 242
       - name: Install, use and uninstall
-        run: python -I -X utf8 .github/windows-try/try.py slides installer "$env:GITHUB_WORKSPACE\out"
+        run: python -I -X utf8 .github/windows-try/try.py write installer "$env:GITHUB_WORKSPACE\out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
