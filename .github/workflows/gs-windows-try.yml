@@ -13,17 +13,14 @@ permissions:
 jobs:
   try:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        app: [write, sheets, slides, pdf]
-        include:
-          - { app: write, run: 53126074409 }
-          - { app: sheets, run: 53209819488 }
-          - { app: slides, run: 53126084146 }
-          - { app: pdf, run: 53126088747 }
+        part: [1, 2, 3, 4, 5]
+        app: [write]
+        run: [53126074409]
     defaults:
       run:
         shell: pwsh
@@ -44,10 +41,10 @@ jobs:
           Set-Culture en-GB
           Set-WinHomeLocation -GeoId 242
       - name: Install, use and uninstall
-        run: python -I -X utf8 .github/windows-try/close_loop.py ${{ matrix.app }} installer "$env:GITHUB_WORKSPACE\out" 30
+        run: python -I -X utf8 .github/windows-try/close_loop.py ${{ matrix.app }} installer "$env:GITHUB_WORKSPACE\out" 18 fresh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: close-${{ matrix.app }}-${{ matrix.os }}
+          name: close-${{ matrix.os }}-${{ matrix.part }}
           path: out
           retention-days: 3
