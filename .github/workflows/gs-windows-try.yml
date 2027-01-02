@@ -18,6 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
+        app: [write, sheets, slides, pdf]
+        include:
+          - { app: write, run: 53126074409 }
+          - { app: sheets, run: 53209819488 }
+          - { app: slides, run: 53126084146 }
+          - { app: pdf, run: 53126088747 }
     defaults:
       run:
         shell: pwsh
@@ -28,9 +34,9 @@ jobs:
           sparse-checkout: .github
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: gradespace-write-windows-x64-signed
-          run-id: 53126074409
-          repository: thegradespace/write
+          name: gradespace-${{ matrix.app }}-windows-x64-signed
+          run-id: ${{ matrix.run }}
+          repository: thegradespace/${{ matrix.app }}
           github-token: ${{ github.token }}
           path: installer
       - name: Use a UK region, like the people who will use it
@@ -38,10 +44,10 @@ jobs:
           Set-Culture en-GB
           Set-WinHomeLocation -GeoId 242
       - name: Install, use and uninstall
-        run: python -I -X utf8 .github/windows-try/try.py write installer "$env:GITHUB_WORKSPACE\out"
+        run: python -I -X utf8 .github/windows-try/close_loop.py ${{ matrix.app }} installer "$env:GITHUB_WORKSPACE\out" 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: windows-try-${{ matrix.os }}
+          name: close-${{ matrix.app }}-${{ matrix.os }}
           path: out
           retention-days: 3
