@@ -68,7 +68,7 @@ class App:
         except OSError as e: return {"error": str(e)}
     def run(self, c, p=None): return self.call("engine.execute", {"command": c, "params": p or {}})
     def shot(self, n):
-        if app == "pdf": desktop(n); return os.path.exists(os.path.join(out, n + ".png"))
+        if app in ("pdf", "write"): desktop(n); return os.path.exists(os.path.join(out, n + ".png"))
         r = self.call("ui.screenshot", {"path": os.path.join(out, n + ".png")}); time.sleep(1); return os.path.exists(os.path.join(out, n + ".png")) or r
     def quit(self):
         self.call("ui.quit" if app == "pdf" else "app.quit")
